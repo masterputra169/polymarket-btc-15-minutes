@@ -6,6 +6,11 @@
 
 ---
 
+## 2026-12-01 — Relax MID Phase Cap to `65c` (`62–65c` Allowed, `>= 66c` Hard-Blocked) (`model_profiles.json`, `bot/.env`)
+
+- **72h Sole-Blocker Audit (14 Resolved MID Windows, Official Gamma Resolution):** After `25daa54` tightened `midPhaseMaxPrice` to `60c`, daily volume fell from ~5 trades/day (`20–26 Nov`) to `1–3` trades/day (`0` MID trades). Backtesting the 14 resolved windows sole-blocked by Gate `4d` showed `10W–4L` (`71.4% WR`, `+$3.65` maker / `+$2.55` taker at 5 shares), with a stark split: `62c–65c` = `4W–0L` (`100% WR`, `+$7.20` maker) vs `66c–68c` = `6W–4L` (`60.0% WR`, `-$3.55` maker / `-$4.32` taker).
+- **Live VPS Config Update (`polyvps` `/opt/polybtc15/bot/data/model_profiles.json` active profile `20261116-p2-ef8dfd` + `/opt/polybtc15/bot/.env`):** Raised `midPhaseMaxPrice` / `FILTER_MID_PHASE_MAX_PRICE` from `0.60` to `0.65`, keeping `midPhaseMinEdge = 0.10` and `baseMlConfMin = 0.16`. Under Gate `4d` (`midHardCeil = Math.min(Math.max(0.62, midPhaseMaxPrice), baseHardCap) = 0.65`), MID entries at `<= 65c` now pass Gate `4d` while `>= 66c` remains 100% hard-blocked even at high edge. Verified `HAS_POS=false`, restarted `polybtc15-bot` cleanly (`active`, `PTB exact chainlink_twap`).
+
 ## 2026-11-28 — Wire JEV Alignment Signal into Stage-2 Meta-Labeler Train & Serve (`metaLabeler.ts`, `tradePipeline.ts`, `loop.ts`)
 
 - **Fix Dead 8th Meta-Labeler Feature (`bot/src/ml/metaLabeler.ts`, `bot/src/engines/tradePipeline.ts`, `bot/src/loop.ts`, `bot/src/ml/__tests__/metaLabeler.test.ts`):** Added shared `computeJevAlignedSignal()` (uses signed `netConviction` when present, falls back to signed `jevDirection`/`jevConfidence` for existing journal rows, then `jevConflict`), replacing hardcoded `jevNetConvAligned: 0` in both `parseJournalRowToSample()` and `tradePipeline.ts` `checkMetaLabelerAdvisory()`, and persisted `entryData.jevNetConviction` on new journal entries so training and live inference stay 100% in parity.
