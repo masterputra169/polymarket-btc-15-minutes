@@ -6,6 +6,11 @@
 
 ---
 
+## 2026-12-02 — Refresh `README.md` & GitHub Repo About/Topics to Latest Architecture
+
+- **Documentation (`README.md`):** Updated `README.md` from the `2026-11-19` baseline to `2026-12-02`, documenting the full live Quant & ML Stack (`Online Recency Platt Calibration`, `Stage-2 Meta-Labeler` auto-promotion + wired JEV alignment, causal 3-state HMM, Kinematic Kalman, Kyle's λ, shadow GARCH(1,1), streaming ADWIN drift), `JEV v5` `veto` promotion w/ Brier self-guard & fresh Telegram entry refresh, `Cancel-on-Toxicity` + `CLOB-Down` maker guards, `120 ms` queue wire latency, hardened `Gates 0–21` (`1e`, `4d/4e`, `11c`, `20g`, `20h–20j`), 5-desk Dashboard v4 + 60fps chart, Study Portal (`1,000,000`-trial 16-lane SIMD C11 Monte Carlo `CVaR 95%` & 6-Check Statistical Edge Proof), automated `milestoneMonitor`, DevSecOps hardening, and latest CI run `46671311135` (`132` test files / `1,205` tests PASS, Python `98%` coverage).
+- **GitHub Metadata (`masterputra169/polymarket-btc-15-minutes`):** Updated repository `About` description, set website URL to `https://poly15-study.dollarkilat.xyz`, removed typo topic `tradng-bot`, and expanded topics to 15 curated tags (`algorithmic-trading`, `bitcoin`, `chainlink`, `kelly-criterion`, `lightgbm`, `machine-learning`, `monte-carlo`, `nodejs`, `polymarket`, `prediction-markets`, `quantitative-finance`, `react`, `trading-bot`, `typescript`, `xgboost`).
+
 ## 2026-12-01 — Relax MID Phase Cap to `65c` (`62–65c` Allowed, `>= 66c` Hard-Blocked) (`model_profiles.json`, `bot/.env`)
 
 - **72h Sole-Blocker Audit (14 Resolved MID Windows, Official Gamma Resolution):** After `25daa54` tightened `midPhaseMaxPrice` to `60c`, daily volume fell from ~5 trades/day (`20–26 Nov`) to `1–3` trades/day (`0` MID trades). Backtesting the 14 resolved windows sole-blocked by Gate `4d` showed `10W–4L` (`71.4% WR`, `+$3.65` maker / `+$2.55` taker at 5 shares), with a stark split: `62c–65c` = `4W–0L` (`100% WR`, `+$7.20` maker) vs `66c–68c` = `6W–4L` (`60.0% WR`, `-$3.55` maker / `-$4.32` taker).
