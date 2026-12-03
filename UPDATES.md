@@ -6,6 +6,11 @@
 
 ---
 
+## 2026-12-04 — Patch `ws` High DoS Advisory (`GHSA-37g9-w4hg-h9qr`) to `8.23.1` (`bot/package.json`)
+
+- **SCA Security Fix (`bot/package.json`, `bot/package-lock.json`):** Bumped `dependencies.ws` and `overrides.ws` from `^8.21.0` to `^8.22.3` (resolved to `ws@8.23.1`, deduped across `ethers`, `viem`, `@chainlink/data-streams-sdk`, `@solana/kit`, and `@polymarket/clob-client-v2@1.2.0` while keeping `@polymarket/clob-client-v2` pinned at `1.2.0`), clearing all 6 `high` vulnerabilities (`GHSA-37g9-w4hg-h9qr`: unbounded automatic pong memory exhaustion DoS) reported by CI's `npm audit --omit=dev --audit-level=high` gate.
+- **Verification:** `npm audit --omit=dev --audit-level=high` (root + `bot/`) exit `0` (`0` high/critical), `npm run typecheck` **PASS**, `vitest run bot/src/streams/__tests__/` **58/58 PASS**.
+
 ## 2026-12-04 — Apply Combo B Anti-Leak Gates (`1f`, `8b`, `MID 60c`) & Disable Retired RTDS Shadow Reconnect Spam
 
 - **103-Trade Forensic Audit (`68W–35L`, `66.0% WR`, `+$13.28`; peak `+$25.20` at `#80` → `-$11.92` DD):** Isolated three structural leaks driving recent drawdown (`#86–#103`: `10W–8L`, `-$6.02`):
