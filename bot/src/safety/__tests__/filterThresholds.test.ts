@@ -609,6 +609,48 @@ describe('tradeFilters honours the thresholds', () => {
     const confident = mod.applyTradeFilters({ ...base, baseMlProbUp: 0.38, hybridDeltaProb: -0.04 });
     expect(confident.reasons.filter((r: string) => r.startsWith('Base-ML unsure:'))).toEqual([]);
   });
+
+  test('Gate 1f maxHybridBoost blocks >= +5pp directional hybrid boosts while allowing neutral/opposing hybrid', async () => {
+    const boostReason = (rs: string[]) => rs.filter(r => r.startsWith('Hybrid over-boost:'));
+
+    // Default (0) is a strict no-op
+    const def = await load({});
+    expect(def.getFilterThresholds().maxHybridBoost).toBe(0);
+    expect(boostReason(def.applyTradeFilters({ ...input, signalSide: 'DOWN', hybridDeltaProb: -0.08 }).reasons)).toEqual([]);
+
+    const mod = await load({ FILTER_MAX_HYBRID_BOOST: '0.05', FILTER_ML_CONF_MIN: '0.3' });
+    const base = { ...input, mlConfidence: 0.32, bestEdge: 0.12, marketPrice: 0.63 };
+
+    // Replay #95/#101/#103 (DOWN LOSS): hybrid pushed P(UP) down by -5.1pp..-6.3pp (boost +5.1..+6.3pp in DOWN dir)
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'DOWN', mlSide: 'DOWN', hybridDeltaProb: -0.059 }).reasons)).toHaveLength(1);
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'DOWN', mlSide: 'DOWN', hybridDeltaProb: -0.050 }).reasons)).toHaveLength(1);
+
+    // Mild DOWN boost (-4.0pp) or opposing hybrid (+7.8pp -> opposes DOWN) passes
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'DOWN', mlSide: 'DOWN', hybridDeltaProb: -0.040 }).reasons)).toEqual([]);
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'DOWN', mlSide: 'DOWN', hybridDeltaProb: 0.078 }).reasons)).toEqual([]);
+
+    // Symmetry on UP side: +5.5pp boost blocked; -9.9pp opposing (#99 WIN) passes
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'UP', mlSide: 'UP', hybridDeltaProb: 0.055 }).reasons)).toHaveLength(1);
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'UP', mlSide: 'UP', hybridDeltaProb: -0.099 }).reasons)).toEqual([]);
+    expect(boostReason(mod.applyTradeFilters({ ...base, signalSide: 'UP', mlSide: 'UP', hybridDeltaProb: null }).reasons)).toEqual([]);
+  });
+
+  test('Gate 8b minEntryEdge blocks thin ensemble edge < 8% when configured', async () => {
+    const edgeReason = (rs: string[]) => rs.filter(r => r.startsWith('Thin edge:'));
+
+    // Default (0) is a strict no-op
+    const def = await load({});
+    expect(def.getFilterThresholds().minEntryEdge).toBe(0);
+    expect(edgeReason(def.applyTradeFilters({ ...input, bestEdge: 0.064 }).reasons)).toEqual([]);
+
+    const mod = await load({ FILTER_MIN_ENTRY_EDGE: '0.08' });
+    // Replay #86 (5.9%), #90 (7.5%), #93 (6.4%), #103 (7.1%) -> blocked
+    expect(edgeReason(mod.applyTradeFilters({ ...input, bestEdge: 0.071 }).reasons)).toEqual(['Thin edge: 7.1% < 8.0% min']);
+    // Edge >= 8% passes; null (standalone limit pre-filter) is a no-op
+    expect(edgeReason(mod.applyTradeFilters({ ...input, bestEdge: 0.080 }).reasons)).toEqual([]);
+    expect(edgeReason(mod.applyTradeFilters({ ...input, bestEdge: 0.121 }).reasons)).toEqual([]);
+    expect(edgeReason(mod.applyTradeFilters({ ...input, bestEdge: null }).reasons)).toEqual([]);
+  });
 });
 
 

@@ -2348,6 +2348,7 @@ export async function pollOnce() {
           binanceDistPct: crossFeed?.binanceDistPct ?? null,
           oracleDistPct: crossFeed?.oracleDistPct ?? null,
           baseMlProbUp: mlResult.available ? (mlResult.baseMlProbUp ?? null) : null,
+          hybridDeltaProb: mlResult.available ? (mlResult.hybridDeltaProb ?? null) : null,
         });
 
         if (!limFilterResult.pass) {

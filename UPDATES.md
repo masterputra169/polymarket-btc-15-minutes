@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-12-04 — Apply Combo B Anti-Leak Gates (`1f`, `8b`, `MID 60c`) & Disable Retired RTDS Shadow Reconnect Spam
+
+- **103-Trade Forensic Audit (`68W–35L`, `66.0% WR`, `+$13.28`; peak `+$25.20` at `#80` → `-$11.92` DD):** Isolated three structural leaks driving recent drawdown (`#86–#103`: `10W–8L`, `-$6.02`):
+  - `bestEdge < 8%` (`n=14`): `5W–9L` (`35.7% WR`, `-$19.58`) vs `>= 8%` (`n=89`: `63W–26L`, `70.8% WR`, `+$32.86`).
+  - `v4-hybrid` directional boost `>= +5pp` (`n=18`): `8W–10L` (`44.4% WR`, `-$16.63`) vs without (`n=85`: `60W–25L`, `70.6% WR`, `+$29.91`).
+  - `Phase MID > 60c` (`n=31`): `15W–16L` (`48.4% WR`, `-$23.67`), including `1W–2L` (`-$4.45`) after the `2026-12-01` `65c` relax.
+  - **Combo B counterfactual:** `56/103` trades (`44W–12L`, `78.6% WR`, `+$42.15`; last 25 trades: `9W–3L`, `75.0% WR`, `+$7.68`), preserving `~2–3` trades/day without overfitting. Base ML `20261116-p2-ef8dfd` shows zero drift (`CUSUM=0.63`, `Online Platt Brier 0.2242` vs market `0.2491`); Pipeline v4 retrain remains gated on `tape >= 75` days (`54/75` currently).
+- **Code Changes (`filterThresholds.ts`, `tradeFilters.ts`, `loop.ts`, `polymarketLiveWs.ts`, `filterThresholds.test.ts`):**
+  - Added Gate `1f` (`maxHybridBoost` / `FILTER_MAX_HYBRID_BOOST`, default `0`) blocking directional `v4-hybrid` over-boosts, and Gate `8b` (`minEntryEdge` / `FILTER_MIN_ENTRY_EDGE`, default `0`) enforcing an ensemble edge floor; forwarded `hybridDeltaProb` on the standalone limit pre-filter call site in `bot/src/loop.ts`.
+  - Gated the retired RTDS `crypto_prices_chainlink` WebSocket in `bot/src/streams/polymarketLiveWs.ts` behind `FEED_MODE === 'rtds' || rtdsFallbackEnabled(process.env)` (matching `chainlinkTwap.ts`) so `POLYBOLT_RTDS_FALLBACK=off` stops the `~2,100/day` `[PolyLiveWS] Silent` reconnect spam while keeping PolyBolt `price.crypto` spot + `price.crypto.twap` primary.
+  - Verification: `npm run typecheck` **PASS**; `vitest run` (`safety/`, `modelProfiles`, `polyboltWs`) **87/87 PASS** (20,000 golden hashes intact).
+- **Live VPS Deploy (`polyvps`):** Updated active profile `20261116-p2-ef8dfd` (`model_profiles.json`) and `bot/.env` (`FILTER_MID_PHASE_MAX_PRICE=0.60`, `FILTER_MIN_ENTRY_EDGE=0.08`, `FILTER_MAX_HYBRID_BOOST=0.05`, `POLYBOLT_RTDS_FALLBACK=off`), verified `HAS_POS=false`, and restarted `polybtc15-bot` cleanly.
+
 ## 2026-12-02 — Refresh `README.md` & GitHub Repo About/Topics to Latest Architecture
 
 - **Documentation (`README.md`):** Updated `README.md` from the `2026-11-19` baseline to `2026-12-02`, documenting the full live Quant & ML Stack (`Online Recency Platt Calibration`, `Stage-2 Meta-Labeler` auto-promotion + wired JEV alignment, causal 3-state HMM, Kinematic Kalman, Kyle's λ, shadow GARCH(1,1), streaming ADWIN drift), `JEV v5` `veto` promotion w/ Brier self-guard & fresh Telegram entry refresh, `Cancel-on-Toxicity` + `CLOB-Down` maker guards, `120 ms` queue wire latency, hardened `Gates 0–21` (`1e`, `4d/4e`, `11c`, `20g`, `20h–20j`), 5-desk Dashboard v4 + 60fps chart, Study Portal (`1,000,000`-trial 16-lane SIMD C11 Monte Carlo `CVaR 95%` & 6-Check Statistical Edge Proof), automated `milestoneMonitor`, DevSecOps hardening, and latest CI run `46671311135` (`132` test files / `1,205` tests PASS, Python `98%` coverage).

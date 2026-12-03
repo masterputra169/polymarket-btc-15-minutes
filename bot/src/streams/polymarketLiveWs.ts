@@ -23,6 +23,7 @@ import {
   createPolyBoltFeed,
   POLYBOLT_CRYPTO_CHANNEL,
   resolveTwapFeedMode,
+  rtdsFallbackEnabled,
   type PolyBoltFeed,
   type PolyBoltHealth,
   type TwapFeedMode,
@@ -40,6 +41,8 @@ const RECONNECT_MAX_MS = WS_DEFAULTS.reconnectMaxMs;      // 10s
 // feed decides whether PolyBolt carries Chainlink spot. RTDS keeps running as a
 // shadow fallback while it still exists; reads prefer fresh PolyBolt ticks.
 const FEED_MODE: TwapFeedMode = resolveTwapFeedMode(process.env);
+const KEEP_RTDS = FEED_MODE === 'rtds' || rtdsFallbackEnabled(process.env);
+let rtdsDisabledLogged = false;
 /** A healthy Chainlink spot publishes every second; older than this hands reads back to RTDS. */
 const POLYBOLT_FRESH_MS = 15_000;
 /** Retain slightly over one full 15m window so browser dashboard refreshes get complete history. */
@@ -134,6 +137,13 @@ function scheduleReconnect() {
 
 export function connect() {
   pbSpot?.start();
+  if (!KEEP_RTDS) {
+    if (!rtdsDisabledLogged) {
+      rtdsDisabledLogged = true;
+      log.info('Spot source: PolyBolt price.crypto btcusd (RTDS shadow fallback disabled)');
+    }
+    return;
+  }
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   intentionalClose = false; // L: Reset before attempt — prevents stuck flag after disconnect+failed connect
 

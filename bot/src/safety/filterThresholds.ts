@@ -33,6 +33,7 @@ export const FILTER_THRESHOLD_SPECS: Record<string, ThresholdSpec> = {
   mlConfRelaxed: { env: 'FILTER_ML_CONF_RELAXED', def: 0.45, min: 0, max: 1, doc: 'ML confidence floor when edge ≥ highEdgeBypass or oracle-lag' },
   hardMlFloor: { env: 'FILTER_HARD_ML_FLOOR', def: 0, min: 0, max: 1, doc: 'absolute minimum ML confidence regardless of bypasses (0 disables)' },
   baseMlConfMin: { env: 'FILTER_BASE_ML_CONF_MIN', def: 0, min: 0, max: 1, doc: 'minimum pre-hybrid base ML confidence |2*baseMlProbUp - 1| when baseMlProbUp is present (0 disables)' },
+  maxHybridBoost: { env: 'FILTER_MAX_HYBRID_BOOST', def: 0, min: 0, max: 0.5, doc: 'max positive v4 hybrid probability boost in signalSide direction before blocking entry (0 disables)' },
   highEdgeBypass: { env: 'FILTER_HIGH_EDGE_BYPASS', def: 0.15, min: 0, max: 1, doc: 'edge that relaxes the ML gate (and waives the Asia floor)' },
   bypassMinMlEdge: { env: 'FILTER_BYPASS_MIN_ML_EDGE', def: 0, min: 0, max: 0.5, doc: 'minimum raw ML edge (mlSideProb - marketPrice) required for edge bypasses to waive ML floors (0 disables)' },
   // Oracle-lag sniper (only with LATE_SNIPER_ENABLED=true)
@@ -81,7 +82,8 @@ export const FILTER_THRESHOLD_SPECS: Record<string, ThresholdSpec> = {
   btcDistMidFactor: { env: 'FILTER_BTC_DIST_MID_FACTOR', def: 0.75, min: 0, max: 1, doc: 'share of the distance required mid-market' },
   // 7. Weekend (only with TIME_GATES_ENABLED=true)
   weekendMlMin: { env: 'FILTER_WEEKEND_ML_MIN', def: 0.65, min: 0, max: 1, doc: 'weekend ML floor' },
-  // 8. Edge ceiling
+  // 8. Edge ceiling & floor
+  minEntryEdge: { env: 'FILTER_MIN_ENTRY_EDGE', def: 0, min: 0, max: 0.5, doc: 'minimum ensemble edge (bestEdge) required for directional entry (0 disables)' },
   edgeCeiling: { env: 'FILTER_EDGE_CEILING', def: TRADE_FILTERS.MAX_EDGE, min: 0, max: 1, doc: 'edge ceiling (approximate PTB, ordinary ML)' },
   edgeCeilingExactPtb: { env: 'FILTER_EDGE_CEILING_EXACT_PTB', def: 0.5, min: 0, max: 1, doc: 'edge ceiling with a data_streams / polymarket_gamma PTB' },
   edgeCeilingHighMl: { env: 'FILTER_EDGE_CEILING_HIGH_ML', def: 0.35, min: 0, max: 1, doc: 'edge ceiling at high ML confidence' },

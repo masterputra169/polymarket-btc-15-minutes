@@ -426,6 +426,16 @@ export function applyTradeFilters({
       }
     }
   }
+  // 1f. Hybrid over-boost guard — 103-trade audit showed entries pushed >= +5pp in signalSide's
+  // direction by v4 hybrid residual lost heavily (8W-10L = 44.4% WR, -$16.63 vs 70.6% WR without).
+  if (mlAvailable && signalSide && T.maxHybridBoost > 0 && hybridDeltaProb != null && Number.isFinite(hybridDeltaProb)) {
+    const hybridBoostInDir = signalSide === 'UP' ? hybridDeltaProb : -hybridDeltaProb;
+    if (hybridBoostInDir >= T.maxHybridBoost) {
+      reasons.push(
+        `Hybrid over-boost: +${(hybridBoostInDir * 100).toFixed(1)}pp ≥ ${(T.maxHybridBoost * 100).toFixed(1)}pp max in ${signalSide} direction`,
+      );
+    }
+  }
 
   // 1a. Asia session ML minimum — Asia WR 77% vs US 85%. Low liquidity + manipulation risk.
   // Require ML ≥80% to trade during Asia hours (21:00-04:00 ET).
@@ -672,6 +682,12 @@ export function applyTradeFilters({
   if (bestEdge != null && bestEdge > maxEdge) {
     const note = isExactPtb ? 'extreme divergence' : 'high edge = poor WR in journal';
     reasons.push(`Edge ceiling: ${(bestEdge * 100).toFixed(0)}% > ${(maxEdge * 100).toFixed(0)}% (${note})`);
+  }
+
+  // 8b. Minimum entry edge floor — 103-trade audit showed bestEdge < 8% was 5W-9L (35.7% WR, -$19.58)
+  // vs >= 8% at 63W-26L (70.8% WR, +$32.86). Skipped when bestEdge is null (standalone limit pre-filter).
+  if (T.minEntryEdge > 0 && bestEdge != null && Number.isFinite(bestEdge) && bestEdge < T.minEntryEdge) {
+    reasons.push(`Thin edge: ${(bestEdge * 100).toFixed(1)}% < ${(T.minEntryEdge * 100).toFixed(1)}% min`);
   }
 
   // 9. Counter-trend momentum guard — don't fight strong BTC moves.
