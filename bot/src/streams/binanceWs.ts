@@ -42,6 +42,12 @@ let _parseErrors = 0;
 let _price: number | null = null;
 let _prevPrice: number | null = null;
 let _connected = false;
+let _onTick: (() => void) | null = null;
+
+/** Register a callback invoked synchronously whenever live BTC spot price updates. */
+export function setOnBinanceTick(cb: (() => void) | null): void {
+  _onTick = cb;
+}
 
 // In-memory 1m klines seeded via REST once at startup / reconnect and updated live via WS
 let _klines1m: BinanceKlineBar[] = [];
@@ -185,12 +191,14 @@ export function ingestBinanceMessage(raw: RawData | string, now = Date.now()): v
       const ask = Number(payload.a);
       if (Number.isFinite(bid) && Number.isFinite(ask) && bid > 10_000 && ask >= bid && ask < 500_000) {
         const mid = (bid + ask) / 2;
+        const changed = mid !== _price;
         _prevPrice = _price;
         _price = mid;
         if (_recentTicks.length === 0 || now - _lastSampledTickMs >= TICK_SAMPLE_MIN_MS || now < _lastSampledTickMs) {
           pushPriceTick(mid, now);
           _lastSampledTickMs = now;
         }
+        if (changed) _onTick?.();
       }
       return;
     }
@@ -222,9 +230,11 @@ export function ingestBinanceMessage(raw: RawData | string, now = Date.now()): v
     if (payload.c != null && payload.e !== 'kline') {
       const p = Number(payload.c);
       if (Number.isFinite(p) && p > 10_000 && p < 500_000) {
+        const changed = p !== _price;
         _prevPrice = _price;
         _price = p;
         pushPriceTick(p, now);
+        if (changed) _onTick?.();
       }
     }
   } catch (err: any) {

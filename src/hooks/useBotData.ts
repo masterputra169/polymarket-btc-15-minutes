@@ -20,8 +20,8 @@ import { setServerClockOffset } from './serverClock.ts';
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 const STALE_TIMEOUT_MS = 15_000;
-const FLUSH_MS = 250; // Parse + flush to React 4x/sec for snappy real-time chart updates
 const BACKOFF_PAUSE_AFTER = 5; // After N failures, retry at the slow ceiling instead of stopping
+const MAX_QUEUED_DELTAS = 16;
 
 export function useBotData() {
   const [connected, setConnected] = useState(false);
@@ -35,10 +35,10 @@ export function useBotData() {
   const lastMsgRef = useRef(0);
   const failCountRef = useRef(0);
 
-  // Store raw JSON string — only parse on flush
-  const rawRef = useRef(null);
-  const flushRef = useRef(null);
-  const dirtyRef = useRef(false);
+  // Coalesce incoming WS frames per animation frame (~60fps) and fold delta snapshots
+  const pendingFramesRef = useRef<string[]>([]);
+  const mergedSnapshotRef = useRef<any>(null);
+  const rafRef = useRef<number | null>(null);
   const firstMsgRef = useRef(false);
 
   // Response handlers for request/response pattern (cmd→requestId, requestId→resolver)
@@ -65,49 +65,62 @@ export function useBotData() {
     }
   }
 
-  // Parse raw JSON + flush to React state
+  // Parse queued snapshot/delta JSON frames + flush once to React state
   function flushToState() {
-    const raw = rawRef.current;
-    if (!raw) return;
-    rawRef.current = null; // Release string for GC
+    rafRef.current = null;
+    const queue = pendingFramesRef.current;
+    if (queue.length === 0) return;
+    pendingFramesRef.current = [];
 
-    let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
-
-    // Handle response messages (request/response pattern)
-    if (msg.type === 'response' && msg.cmd) {
-      deliverResponse(msg);
-      return; // Don't update main data state for responses
+    let nextState = mergedSnapshotRef.current;
+    for (let i = 0; i < queue.length; i++) {
+      let msg;
+      try { msg = JSON.parse(queue[i]); } catch { continue; }
+      if (msg.type === 'response' && msg.cmd) {
+        deliverResponse(msg);
+        continue;
+      }
+      if (msg._delta && nextState) {
+        const { _delta, ...patch } = msg;
+        nextState = { ...nextState, ...patch };
+      } else {
+        if (msg._delta) {
+          const { _delta, ...rest } = msg;
+          nextState = rest;
+        } else {
+          nextState = msg;
+        }
+      }
     }
+    if (!nextState) return;
+    mergedSnapshotRef.current = nextState;
 
     // Learn how far this browser's clock is from the bot's before anything
     // renders a duration against it. Every countdown and "Xs ago" on the
     // dashboard is computed through this offset.
-    setServerClockOffset(msg.ts);
+    setServerClockOffset(nextState.ts);
 
     // Track Binance price for tick animation
-    const newPrice = msg.lastPrice ?? msg.btcPrice;
+    const newPrice = nextState.lastPrice ?? nextState.btcPrice;
     if (newPrice != null && newPrice !== binancePriceRef.current) {
       binancePrevPriceRef.current = binancePriceRef.current;
       binancePriceRef.current = newPrice;
     }
 
-    setData(msg);
+    setData(nextState);
     setLoading(false);
     setBinancePrice(binancePriceRef.current);
     setBinancePrevPrice(binancePrevPriceRef.current);
   }
 
-  // Start flush interval on mount
-  useEffect(() => {
-    flushRef.current = setInterval(() => {
-      if (dirtyRef.current) {
-        dirtyRef.current = false;
-        flushToState();
-      }
-    }, FLUSH_MS);
-    return () => clearInterval(flushRef.current);
-  }, []);
+  function scheduleFlush() {
+    if (rafRef.current !== null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      rafRef.current = requestAnimationFrame(flushToState);
+    } else {
+      rafRef.current = setTimeout(flushToState, 16) as unknown as number;
+    }
+  }
 
   function stopStaleCheck() {
     if (staleRef.current) { clearInterval(staleRef.current); staleRef.current = null; }
@@ -148,15 +161,21 @@ export function useBotData() {
           } catch { /* malformed frame — ignore */ }
           return;
         }
-        // Store raw string only — NO JSON.parse here (memory optimization)
-        rawRef.current = evt.data;
-        dirtyRef.current = true;
+        if (typeof evt.data === 'string' && evt.data.startsWith('{"_delta":true')) {
+          const q = pendingFramesRef.current;
+          q.push(evt.data);
+          if (q.length > MAX_QUEUED_DELTAS) q.splice(0, q.length - MAX_QUEUED_DELTAS);
+        } else {
+          // Full snapshot supersedes any earlier deltas
+          pendingFramesRef.current = [evt.data];
+        }
 
-        // First message: flush immediately (don't wait for interval)
+        // First message: flush immediately (don't wait for next animation frame)
         if (!firstMsgRef.current) {
           firstMsgRef.current = true;
-          dirtyRef.current = false;
           flushToState();
+        } else {
+          scheduleFlush();
         }
       };
 
@@ -201,12 +220,17 @@ export function useBotData() {
     return () => {
       clearTimeout(reconnectRef.current);
       stopStaleCheck();
-      clearInterval(flushRef.current);
+      if (rafRef.current !== null) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafRef.current);
+        else clearTimeout(rafRef.current);
+        rafRef.current = null;
+      }
       // M15: Clear pending command timeouts on unmount
       for (const t of pendingTimersRef.current) clearTimeout(t);
       pendingTimersRef.current.clear();
       responseHandlersRef.current.clear(); // Release pending resolvers on unmount
-      rawRef.current = null;
+      pendingFramesRef.current = [];
+      mergedSnapshotRef.current = null;
       try { wsRef.current?.close(); } catch (_e) { /* */ }
     };
   }, [connect]);

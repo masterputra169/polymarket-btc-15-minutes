@@ -30,7 +30,7 @@
  * that, never over-react.
  */
 
-import { computeAllIndicators, type MarketCandle } from '../../hooks/computeIndicators.ts';
+import { computeAllIndicators, type AllIndicatorsResult, type MarketCandle } from '../../hooks/computeIndicators.ts';
 import { scoreDirection, applyTimeAwareness } from '../probability.ts';
 import { computeEdge } from '../edge.ts';
 import { getVolatilityProfile } from '../volatility.ts';
@@ -102,6 +102,8 @@ export interface FeatureSnapshot {
   /** Pipeline v4: Fractional 3-second BTC return on Binance vs Chainlink oracle. */
   binanceDelta3s?: number | null;
   oracleDelta3s?: number | null;
+  /** Optional precomputed indicator bundle matching `(candles1m, candles5m, lastPrice)`. */
+  precomputedInd?: AllIndicatorsResult;
 }
 
 export interface MlFeatureInputs {
@@ -190,7 +192,7 @@ export function buildMlFeatureInputs(snapshot: FeatureSnapshot): MlFeatureInputs
   const at = new Date(nowMs);
   const isV4 = Number.isFinite(featurePipeline) && featurePipeline >= 4;
 
-  const ind = computeAllIndicators({ candles: candles1m, klines5m: candles5m, lastPrice });
+  const ind = snapshot.precomputedInd ?? computeAllIndicators({ candles: candles1m, klines5m: candles5m, lastPrice });
 
   // Rule probability with every live-only input neutral: no orderbook, no
   // feedback stats, no signal modifiers. The time-of-day volatility profile

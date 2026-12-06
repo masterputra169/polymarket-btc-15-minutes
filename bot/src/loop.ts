@@ -245,7 +245,7 @@ import { getOptimizerStatus } from './ai/selfOptimizer.ts';
 import { getOpenRouterStats } from './ai/openrouterClient.ts';
 
 // Status broadcast (dashboard integration)
-import { broadcast } from './statusServer.ts';
+import { broadcast, broadcastLazy } from './statusServer.ts';
 
 // External notifications (Telegram/Discord)
 import { notify } from './monitoring/notifier.ts';
@@ -456,6 +456,20 @@ const settleHistory = new SettleHistory(120_000);
 const basisTracker = new BasisTracker(0.15, 10, 21);
 const kinematicKalman = new KinematicKalmanTracker();
 const chainlinkNowcastTracker = new ChainlinkNowcastTracker();
+
+let cachedKlines5mKey = '';
+let cachedKlines5m: ReturnType<typeof aggregate5m> | null = null;
+let cachedGarchKey = '';
+let cachedGarchVal: ReturnType<typeof computeGarch11Vol> | null = null;
+
+function getCachedGarch11Vol(key: string, closes: number[] | undefined) {
+  const gKey = `${closes?.length ?? 0}:${key}`;
+  if (cachedGarchVal !== null && cachedGarchKey === gKey) return cachedGarchVal;
+  const val = computeGarch11Vol(closes);
+  cachedGarchKey = gKey;
+  cachedGarchVal = val;
+  return val;
+}
 
 // ── Pre-scheduled PTB capture ──
 // Polymarket snapshots Chainlink Data Streams at eventStartTime for PTB.
@@ -691,6 +705,33 @@ function buildDecisionSignalBlock({
     expectedPrice: expectedPrice ?? null,
     signalAt: Date.now(),
   };
+}
+
+/**
+ * Coalesced event-driven poll trigger for Binance/CLOB WS updates.
+ * Wakes up the loop within ~1ms of a quote arrival instead of waiting up to 50ms,
+ * while clamping re-triggers to at least 10ms apart to prevent burst starvation.
+ */
+const MIN_EVENT_POLL_GAP_MS = 10;
+let immediatePollQueued = false;
+let immediatePollTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPollCompletedMs = 0;
+
+export function scheduleImmediatePoll(): void {
+  if (paused || polling || modelSwitching || immediatePollQueued || immediatePollTimer) return;
+  const elapsed = Date.now() - lastPollCompletedMs;
+  if (elapsed >= MIN_EVENT_POLL_GAP_MS) {
+    immediatePollQueued = true;
+    setImmediate(() => {
+      immediatePollQueued = false;
+      void pollOnce();
+    });
+  } else {
+    immediatePollTimer = setTimeout(() => {
+      immediatePollTimer = null;
+      void pollOnce();
+    }, MIN_EVENT_POLL_GAP_MS - elapsed);
+  }
 }
 
 /**
@@ -1084,8 +1125,14 @@ export async function pollOnce() {
       return;
     }
 
-    // Build 5m klines in RAM from the 240×1m buffer (matches signalComputation / trainingRow)
-    const klines5m = aggregate5m(klines1m).slice(-CANDLES_5M);
+    // Build 5m klines in RAM from the 240×1m buffer (cached on unchanged 1m candles)
+    const last1mBar = klines1m[klines1m.length - 1];
+    const klines1mKey = `${klines1m.length}:${klines1m[0]?.openTime ?? 0}:${last1mBar?.openTime ?? 0}:${last1mBar?.close ?? 0}:${last1mBar?.high ?? 0}:${last1mBar?.low ?? 0}:${last1mBar?.volume ?? 0}`;
+    if (!cachedKlines5m || klines1mKey !== cachedKlines5mKey) {
+      cachedKlines5mKey = klines1mKey;
+      cachedKlines5m = aggregate5m(klines1m).slice(-CANDLES_5M);
+    }
+    const klines5m = cachedKlines5m;
     const lastPrice = (wsFresh ? wsPrice : null) || (fetchMap.lastPrice !== undefined ? results[fetchMap.lastPrice] : klines1m[klines1m.length - 1]?.close);
 
     if (lastPrice == null || !Number.isFinite(lastPrice)) {
@@ -1504,6 +1551,7 @@ export async function pollOnce() {
     priceToBeat = sig.updatedPriceToBeat;
 
     const {
+      ind: sigInd,
       vwapNow, vwapDist, vwapSlope, rsiNow, rsiSlope,
       macd, consec, vwapCrossCount,
       bb, atr, volDelta, emaCross, stochRsi,
@@ -3084,235 +3132,236 @@ export async function pollOnce() {
     // that is the heartbeat the in-process liveness watch (index.ts) waits for.
     beatLiveness();
 
-    // ── 13. Compute narratives + broadcast full state to dashboard ──
-    const macdLabel = macd === null ? '-' : macd.hist < 0
-      ? (macd.histDelta != null && macd.histDelta < 0 ? 'Bearish (expanding)' : 'Bearish')
-      : (macd.histDelta != null && macd.histDelta > 0 ? 'Bullish (expanding)' : 'Bullish');
-    const haNarrative = (consec.color ?? '').toLowerCase() === 'green' ? 'LONG'
-      : (consec.color ?? '').toLowerCase() === 'red' ? 'SHORT' : 'NEUTRAL';
-    const rsiNarrative = narrativeFromSlope(rsiSlope);
-    const macdNarrative = narrativeFromSign(macd?.hist ?? null);
-    const vwapNarrative = narrativeFromSign(vwapDist);
-    const vwapSlopeLabel = vwapSlope == null ? '-' : vwapSlope > 0 ? 'UP' : vwapSlope < 0 ? 'DOWN' : 'FLAT';
+    // ── 13. Lazy dashboard broadcast (skipped completely when idle or throttled) ──
+    broadcastLazy(() => {
+      const macdLabel = macd === null ? '-' : macd.hist < 0
+        ? (macd.histDelta != null && macd.histDelta < 0 ? 'Bearish (expanding)' : 'Bearish')
+        : (macd.histDelta != null && macd.histDelta > 0 ? 'Bullish (expanding)' : 'Bullish');
+      const haNarrative = (consec.color ?? '').toLowerCase() === 'green' ? 'LONG'
+        : (consec.color ?? '').toLowerCase() === 'red' ? 'SHORT' : 'NEUTRAL';
+      const rsiNarrative = narrativeFromSlope(rsiSlope);
+      const macdNarrative = narrativeFromSign(macd?.hist ?? null);
+      const vwapNarrative = narrativeFromSign(vwapDist);
+      const vwapSlopeLabel = vwapSlope == null ? '-' : vwapSlope > 0 ? 'UP' : vwapSlope < 0 ? 'DOWN' : 'FLAT';
 
-    const marketQuestion = poly.ok ? (poly.market?.question ?? poly.market?.title ?? '') : '';
-    const liquidity = poly.ok
-      ? Number(poly.market?.liquidityNum) || Number(poly.market?.liquidity) || null
-      : null;
+      const marketQuestion = poly.ok ? (poly.market?.question ?? poly.market?.title ?? '') : '';
+      const liquidity = poly.ok
+        ? Number(poly.market?.liquidityNum) || Number(poly.market?.liquidity) || null
+        : null;
+      const detailedFeedback = getDetailedStats();
 
-    const detailedFeedback = getDetailedStats();
+      const positionsSummary = _getPositionsSummary
+        ? _getPositionsSummary(getCurrentPosition())
+        : { list: [], lastUpdate: null, botPosition: null };
 
-    const positionsSummary = _getPositionsSummary
-      ? _getPositionsSummary(getCurrentPosition())
-      : { list: [], lastUpdate: null, botPosition: null };
+      const usdcBalData = getUsdcBalanceData();
 
-    const usdcBalData = getUsdcBalanceData();
-
-    const twapNowValue = getLatestTwap()?.value ?? null;
-    const openChartPos = getCurrentPosition();
-    const chartPosKey = openChartPos && !openChartPos.settled
-      ? `${openChartPos.marketSlug ?? ''}:${openChartPos.enteredAt ?? ''}`
-      : '';
-    const chartEndMs = settlementMs ?? currentMarketEndMs;
-    const chartWindowMs = (CONFIG.candleWindowMinutes || 15) * 60_000;
-    const chartStartMs = chartEndMs != null ? chartEndMs - chartWindowMs : null;
-    const chartNowMs = Date.now();
-    if (
-      !cachedPriceChart ||
-      marketSlug !== cachedPriceChartSlug ||
-      chartPosKey !== cachedPriceChartPosKey ||
-      chartNowMs - cachedPriceChartAt >= 1_000
-    ) {
-      cachedPriceChartSlug = marketSlug;
-      cachedPriceChartPosKey = chartPosKey;
-      cachedPriceChartAt = chartNowMs;
-      cachedPriceChart = buildPriceChartSnapshot({
-        slug: marketSlug,
-        startMs: chartStartMs,
-        endMs: chartEndMs,
-        nowMs: chartNowMs,
-        ptb: priceToBeat.value,
-        ptbExact: isExactPtbSource(priceToBeat.source),
-        ptbSource: priceToBeat.source,
-        spotTicks: chartStartMs != null ? getSpotTicksBetween(chartStartMs, chartNowMs) : [],
-        twapTicks: chartStartMs != null ? getTwapTicksBetween(chartStartMs, chartNowMs) : [],
-        liveSpot: clSpot ?? chainlinkResolved.price ?? settlePrice ?? null,
-        liveTwap: twapNowValue,
-        position: openChartPos,
-      });
-    }
-
-    broadcast({
-      paused: false, ts: Date.now(), pollCounter,
-      btcPrice: lastPrice, dryRun: BOT_CONFIG.dryRun,
-      stats: getStats(), positions: positionsSummary,
-      indicators: {
-        rsi: rsiNow, macd: macd?.hist, vwapDist, delta1m,
-        consec: consec.count, consecColor: consec.color,
-      },
-      sources: { binanceWs: isBinanceConnected(), clobWs: useClobWs },
-      regime: regimeInfo.regime, regimeConfidence: regimeInfo.confidence,
-      bankroll, ensembleUp, ensembleDown,
-
-      // useMarketData-compatible fields
-      lastPrice, chainlinkRpc: chainlinkResolved, poly,
-      marketUp, marketDown, marketSlug, liquidity,
-      settlementMs, settlementLeftMin,
-      orderbookUp, orderbookDown,
-      clobSource: useClobWs ? 'WebSocket' : 'REST',
-      clobStatus: clobFeed.status,
-      clobQuietMs: Number.isFinite(clobFeed.quietMs) ? clobFeed.quietMs : null,
-      clobDownReason: clobFeed.reason,
-      clobWsConnected: isClobConnected(),
-      priceToBeat: priceToBeat.value, marketQuestion,
-      ptbSource: priceToBeat.source, ptbExact: isExactPtbSource(priceToBeat.source),
-      // Chainlink-based settlement estimate the bot measures PTB distance from, and the live 60 s TWAP.
-      settlePrice, settlePriceSource: settle.source, crossFeed, v4Signals,
-      kalman: kalmanSnapshot,
-      garchVol: computeGarch11Vol(klines1m?.map((k: any) => k.close)),
-      onlineCalibration: getMlOnlineCalibrationStatus(),
-      metaLabeler: getMetaLabelerStatus(),
-      twapNow: twapNowValue,
-      twapFeed: getTwapFeedHealth(),
-      priceChart: cachedPriceChart,
-      deribitIv,
-      leadLagImpulse,
-      jev: getJevStatus(),
-
-      // Indicators (full objects)
-      vwapNow, vwapDist, vwapSlope, vwapSlopeLabel,
-      rsiNow, rsiSlope, macd, macdLabel, consec,
-      delta1m, delta3m, lastClose,
-      bb, atr, volDelta, emaCross, stochRsi, fundingRate,
-
-      // Narratives
-      haNarrative, rsiNarrative, macdNarrative, vwapNarrative,
-
-      // Probability
-      pLong: ensembleUp, pShort: ensembleDown,
-      ruleUp: timeAware.adjustedUp, ruleDown: timeAware.adjustedDown,
-      rawUp: scored.rawUp, rawDown: scored.rawDown,
-      scoreBreakdown: scored.breakdown,
-      timeDecay: timeAware.timeDecay,
-
-      // Regime + Edge + Decision
-      regimeInfo, edge, rec, timeLeftMin, timing, orderbookSignal,
-
-      // Arbitrage + Execution + Flow
-      arbitrage: arb,
-      fillTracker: getFillTrackerStatus(),
-      orderbookFlow: obFlow,
-      smartFlow: smartFlowSignal,
-      entryTiming: entryTimingScore,
-      monteCarlo: mcResult ? {
-        pUp: mcResult.pUp, pDown: mcResult.pDown,
-        mcConfidence: mcResult.mcConfidence,
-        tailRisk: mcResult.tailRisk,
-        priceEfficiency: mcResult.priceEfficiency,
-        sigma: mcResult.totalSigma,
-      } : null,
-      tradeFilters: getFilterStatus(),
-      tiltProtection: tiltMarketsLeft > 0 ? { active: true, marketsLeft: tiltMarketsLeft, minMlConf: TILT_ML_CONF_MIN } : { active: false },
-
-      // Cut-loss status
-      cutLoss: (() => {
-        const clPos = getCurrentPosition();
-        const clPrice = clPos && !clPos.settled ? (clPos.side === 'UP' ? marketUp : marketDown) : null;
-        return getCutLossStatus(clPos, clPrice, {
-          btcPrice: settlePrice, priceToBeat: priceToBeat.value,
-          modelProbability: clPos ? (clPos.side === 'UP' ? ensembleUp : ensembleDown) : null,
-          mlConfidence: mlResult.available ? mlResult.mlConfidence : null,
-          mlSide: mlResult.available ? mlResult.mlSide : null,
-          regime: regimeInfo?.regime ?? 'moderate',
-          atrRatio: atr?.atrRatio ?? null, timeLeftMin,
+      const twapNowValue = getLatestTwap()?.value ?? null;
+      const openChartPos = getCurrentPosition();
+      const chartPosKey = openChartPos && !openChartPos.settled
+        ? `${openChartPos.marketSlug ?? ''}:${openChartPos.enteredAt ?? ''}`
+        : '';
+      const chartEndMs = settlementMs ?? currentMarketEndMs;
+      const chartWindowMs = (CONFIG.candleWindowMinutes || 15) * 60_000;
+      const chartStartMs = chartEndMs != null ? chartEndMs - chartWindowMs : null;
+      const chartNowMs = Date.now();
+      if (
+        !cachedPriceChart ||
+        marketSlug !== cachedPriceChartSlug ||
+        chartPosKey !== cachedPriceChartPosKey ||
+        chartNowMs - cachedPriceChartAt >= 1_000
+      ) {
+        cachedPriceChartSlug = marketSlug;
+        cachedPriceChartPosKey = chartPosKey;
+        cachedPriceChartAt = chartNowMs;
+        cachedPriceChart = buildPriceChartSnapshot({
+          slug: marketSlug,
+          startMs: chartStartMs,
+          endMs: chartEndMs,
+          nowMs: chartNowMs,
+          ptb: priceToBeat.value,
+          ptbExact: isExactPtbSource(priceToBeat.source),
+          ptbSource: priceToBeat.source,
+          spotTicks: chartStartMs != null ? getSpotTicksBetween(chartStartMs, chartNowMs) : [],
+          twapTicks: chartStartMs != null ? getTwapTicksBetween(chartStartMs, chartNowMs) : [],
+          liveSpot: clSpot ?? chainlinkResolved.price ?? settlePrice ?? null,
+          liveTwap: twapNowValue,
+          position: openChartPos,
         });
-      })(),
+      }
 
-      // Signal stability (anti-whipsaw)
-      signalStability: getSignalStabilityStatus(),
+      return {
+        paused: false, ts: Date.now(), pollCounter,
+        btcPrice: lastPrice, dryRun: BOT_CONFIG.dryRun,
+        stats: getStats(), positions: positionsSummary,
+        indicators: {
+          rsi: rsiNow, macd: macd?.hist, vwapDist, delta1m,
+          consec: consec.count, consecColor: consec.color,
+        },
+        sources: { binanceWs: isBinanceConnected(), clobWs: useClobWs },
+        regime: regimeInfo.regime, regimeConfidence: regimeInfo.confidence,
+        bankroll, ensembleUp, ensembleDown,
 
-      // Volatility + Multi-TF
-      volProfile, realizedVol, multiTfConfirm,
+        // useMarketData-compatible fields
+        lastPrice, chainlinkRpc: chainlinkResolved, poly,
+        marketUp, marketDown, marketSlug, liquidity,
+        settlementMs, settlementLeftMin,
+        orderbookUp, orderbookDown,
+        clobSource: useClobWs ? 'WebSocket' : 'REST',
+        clobStatus: clobFeed.status,
+        clobQuietMs: Number.isFinite(clobFeed.quietMs) ? clobFeed.quietMs : null,
+        clobDownReason: clobFeed.reason,
+        clobWsConnected: isClobConnected(),
+        priceToBeat: priceToBeat.value, marketQuestion,
+        ptbSource: priceToBeat.source, ptbExact: isExactPtbSource(priceToBeat.source),
+        // Chainlink-based settlement estimate the bot measures PTB distance from, and the live 60 s TWAP.
+        settlePrice, settlePriceSource: settle.source, crossFeed, v4Signals,
+        kalman: kalmanSnapshot,
+        garchVol: getCachedGarch11Vol(klines1mKey, sigInd?.closes),
+        onlineCalibration: getMlOnlineCalibrationStatus(),
+        metaLabeler: getMetaLabelerStatus(),
+        twapNow: twapNowValue,
+        twapFeed: getTwapFeedHealth(),
+        priceChart: cachedPriceChart,
+        deribitIv,
+        leadLagImpulse,
+        jev: getJevStatus(),
 
-      // Feedback
-      feedbackStats, detailedFeedback,
+        // Indicators (full objects)
+        vwapNow, vwapDist, vwapSlope, vwapSlopeLabel,
+        rsiNow, rsiSlope, macd, macdLabel, consec,
+        delta1m, delta3m, lastClose,
+        bb, atr, volDelta, emaCross, stochRsi, fundingRate,
 
-      // Trade journal
-      recentJournal: getRecentJournal(5),
+        // Narratives
+        haNarrative, rsiNarrative, macdNarrative, vwapNarrative,
 
-      // Journal time-series analytics (cached, recomputes on new trade)
-      journalAnalytics: getJournalAnalytics(getStats().totalTrades),
+        // Probability
+        pLong: ensembleUp, pShort: ensembleDown,
+        ruleUp: timeAware.adjustedUp, ruleDown: timeAware.adjustedDown,
+        rawUp: scored.rawUp, rawDown: scored.rawDown,
+        scoreBreakdown: scored.breakdown,
+        timeDecay: timeAware.timeDecay,
 
-      // AI Agent status
-      aiAnalysis: getLastAnalysis(),
-      aiOptimizer: getOptimizerStatus(),
-      aiStats: getOpenRouterStats(),
-      sentiment: getSentimentStats(),
-      orderFlow: getOrderFlowFeatures(),
-      globalRisk: getGlobalRisk(),
-      executionTiming: getExecutionTimingStatus(),
+        // Regime + Edge + Decision
+        regimeInfo, edge, rec, timeLeftMin, timing, orderbookSignal,
 
-      // Volume features
-      volumeRecent, volumeAvg,
-      volumeRatio: volumeAvg > 0 ? volumeRecent / volumeAvg : 1,
-      vwapCrossCount, failedVwapReclaim,
+        // Arbitrage + Execution + Flow
+        arbitrage: arb,
+        fillTracker: getFillTrackerStatus(),
+        orderbookFlow: obFlow,
+        smartFlow: smartFlowSignal,
+        entryTiming: entryTimingScore,
+        monteCarlo: mcResult ? {
+          pUp: mcResult.pUp, pDown: mcResult.pDown,
+          mcConfidence: mcResult.mcConfidence,
+          tailRisk: mcResult.tailRisk,
+          priceEfficiency: mcResult.priceEfficiency,
+          sigma: mcResult.totalSigma,
+        } : null,
+        tradeFilters: getFilterStatus(),
+        tiltProtection: tiltMarketsLeft > 0 ? { active: true, marketsLeft: tiltMarketsLeft, minMlConf: TILT_ML_CONF_MIN } : { active: false },
 
-      // Pre-market LONG strategy
-      preMarketLong: BOT_CONFIG.preMarketLong.enabled ? getPreMarketStatus(BOT_CONFIG.preMarketLong) : { enabled: false },
+        // Cut-loss status
+        cutLoss: (() => {
+          const clPos = getCurrentPosition();
+          const clPrice = clPos && !clPos.settled ? (clPos.side === 'UP' ? marketUp : marketDown) : null;
+          return getCutLossStatus(clPos, clPrice, {
+            btcPrice: settlePrice, priceToBeat: priceToBeat.value,
+            modelProbability: clPos ? (clPos.side === 'UP' ? ensembleUp : ensembleDown) : null,
+            mlConfidence: mlResult.available ? mlResult.mlConfidence : null,
+            mlSide: mlResult.available ? mlResult.mlSide : null,
+            regime: regimeInfo?.regime ?? 'moderate',
+            atrRatio: atr?.atrRatio ?? null, timeLeftMin,
+          });
+        })(),
 
-      // Bet sizing
-      betSizing,
+        // Signal stability (anti-whipsaw)
+        signalStability: getSignalStabilityStatus(),
 
-      // ML (full object matching useMarketData shape)
-      ml: mlResult.available ? {
-        probUp: mlResult.mlProbUp, confidence: mlResult.mlConfidence,
-        side: mlResult.mlSide, ensembleProbUp: mlResult.ensembleProbUp,
-        alpha: mlResult.alpha, source: mlResult.source,
-        baseProbUp: mlResult.baseMlProbUp ?? null,
-        hybridDeltaProb: mlResult.hybridDeltaProb ?? 0,
-        hybridActive: Boolean(mlResult.hybridActive),
-        hybridId: mlResult.hybridId ?? null,
-        modelId: getModelId(),
-        status: 'ready', available: true,
-      } : {
-        probUp: null, confidence: null, side: null,
-        ensembleProbUp: null, alpha: 0,
-        baseProbUp: null, hybridDeltaProb: 0, hybridActive: false, hybridId: null,
-        source: 'Rule-only', status: isMLReady() ? 'ready' : 'not_loaded',
-        modelId: getModelId(),
-        available: false,
-      },
+        // Volatility + Multi-TF
+        volProfile, realizedVol, multiTfConfirm,
 
-      // Connection statuses
-      binanceConnected: isBinanceConnected(),
-      binancePrice: lastPrice,
-      coinbaseConnected: isCoinbaseConnected(),
-      coinbasePrice: getCoinbasePrice(),
-      polyLiveConnected, chainlinkWssConnected,
-      chainlinkSource: chainlinkResolved.source,
-      markout: getMarkoutStats(),
+        // Feedback
+        feedbackStats, detailedFeedback,
 
-      // Real USDC balance
-      usdcBalance: usdcBalData ? {
-        balance: usdcBalData.balance, allowance: usdcBalData.allowance,
-        fetchedAt: usdcBalData.fetchedAt,
-        drift: Math.abs(getBankroll() - usdcBalData.balance),
-      } : null,
+        // Trade journal
+        recentJournal: getRecentJournal(5),
 
-      // MetEngine smart money gate status (for BotPanel display)
-      metEngine: getMetEngineStats(),
+        // Journal time-series analytics (cached, recomputes on new trade)
+        journalAnalytics: getJournalAnalytics(getStats().totalTrades),
 
-      // Recovery buy status
-      recoveryBuy: getRecoveryStatus(),
+        // AI Agent status
+        aiAnalysis: getLastAnalysis(),
+        aiOptimizer: getOptimizerStatus(),
+        aiStats: getOpenRouterStats(),
+        sentiment: getSentimentStats(),
+        orderFlow: getOrderFlowFeatures(),
+        globalRisk: getGlobalRisk(),
+        executionTiming: getExecutionTimingStatus(),
 
-      // Limit order status
-      limitOrder: getEffectiveLimitOrderConfig().enabled ? getLimitOrderStatus() : { enabled: false },
+        // Volume features
+        volumeRecent, volumeAvg,
+        volumeRatio: volumeAvg > 0 ? volumeRecent / volumeAvg : 1,
+        vwapCrossCount, failedVwapReclaim,
 
-      // Market tape recorder health (record-only; the file count is refreshed every 10s)
-      tape: getTapeDashboardStatus(10_000),
+        // Pre-market LONG strategy
+        preMarketLong: BOT_CONFIG.preMarketLong.enabled ? getPreMarketStatus(BOT_CONFIG.preMarketLong) : { enabled: false },
 
-      // ML model switcher & per-model profile state
-      mlControl: getModelControlState(),
+        // Bet sizing
+        betSizing,
+
+        // ML (full object matching useMarketData shape)
+        ml: mlResult.available ? {
+          probUp: mlResult.mlProbUp, confidence: mlResult.mlConfidence,
+          side: mlResult.mlSide, ensembleProbUp: mlResult.ensembleProbUp,
+          alpha: mlResult.alpha, source: mlResult.source,
+          baseProbUp: mlResult.baseMlProbUp ?? null,
+          hybridDeltaProb: mlResult.hybridDeltaProb ?? 0,
+          hybridActive: Boolean(mlResult.hybridActive),
+          hybridId: mlResult.hybridId ?? null,
+          modelId: getModelId(),
+          status: 'ready', available: true,
+        } : {
+          probUp: null, confidence: null, side: null,
+          ensembleProbUp: null, alpha: 0,
+          baseProbUp: null, hybridDeltaProb: 0, hybridActive: false, hybridId: null,
+          source: 'Rule-only', status: isMLReady() ? 'ready' : 'not_loaded',
+          modelId: getModelId(),
+          available: false,
+        },
+
+        // Connection statuses
+        binanceConnected: isBinanceConnected(),
+        binancePrice: lastPrice,
+        coinbaseConnected: isCoinbaseConnected(),
+        coinbasePrice: getCoinbasePrice(),
+        polyLiveConnected, chainlinkWssConnected,
+        chainlinkSource: chainlinkResolved.source,
+        markout: getMarkoutStats(),
+
+        // Real USDC balance
+        usdcBalance: usdcBalData ? {
+          balance: usdcBalData.balance, allowance: usdcBalData.allowance,
+          fetchedAt: usdcBalData.fetchedAt,
+          drift: Math.abs(getBankroll() - usdcBalData.balance),
+        } : null,
+
+        // MetEngine smart money gate status (for BotPanel display)
+        metEngine: getMetEngineStats(),
+
+        // Recovery buy status
+        recoveryBuy: getRecoveryStatus(),
+
+        // Limit order status
+        limitOrder: getEffectiveLimitOrderConfig().enabled ? getLimitOrderStatus() : { enabled: false },
+
+        // Market tape recorder health (record-only; the file count is refreshed every 10s)
+        tape: getTapeDashboardStatus(10_000),
+
+        // ML model switcher & per-model profile state
+        mlControl: getModelControlState(),
+      };
     });
 
     // Periodic save
@@ -3328,5 +3377,6 @@ export async function pollOnce() {
     log.error(`Poll error: ${err.stack || err.message}`);
   } finally {
     polling = false;
+    lastPollCompletedMs = Date.now();
   }
 }

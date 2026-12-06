@@ -29,12 +29,27 @@ const HEARTBEAT_MS = 15_000;             // W4: 30s→15s — faster zombie dete
 const SET_BANKROLL_COOLDOWN_MS = 5_000;  // rate limit: 1 setBankroll per 5s
 const BOT_CONTROL_COOLDOWN_MS = 2_000;   // rate limit: 1 pause/resume per 2s
 const BACKPRESSURE_MAX_BYTES = 64 * 1024; // W1: terminate clients with >64KB write backlog
-const BROADCAST_THROTTLE_MS = 350;        // ~2.85 Hz live dashboard cadence (chart smoothness without WS flooding)
+const BROADCAST_THROTTLE_MS = 100;        // 10 Hz live dashboard cadence (delta frames keep bandwidth minimal)
 const REDIS_MIRROR_MS = 1_000;            // Keep external Redis mirror at <= 1 Hz
+
+const HEAVY_DELTA_KEYS = [
+  'journalAnalytics',
+  'recentJournal',
+  'mlControl',
+  'tape',
+  'detailedFeedback',
+  'globalRisk',
+  'priceChart',
+  'poly',
+] as const;
 
 let wss = null;
 let heartbeatInterval = null;
 let lastSnapshot = null;
+let lastStateObj: Record<string, any> | null = null;
+let lastStateBuilder: (() => Record<string, any>) | null = null;
+const lastHeavyRefs = new Map<string, unknown>();
+const lastHeavyJson = new Map<string, string>();
 let lastSetBankrollMs = 0;
 let lastBotControlMs = 0;
 let lastBroadcastMs = 0;
@@ -514,8 +529,18 @@ export function startStatusServer() {
     });
 
     // Send cached snapshot immediately so new clients get current state
+    if (!lastSnapshot) {
+      if (lastStateBuilder) {
+        try { lastSnapshot = JSON.stringify(lastStateBuilder()); } catch { /* ignore */ }
+      } else if (lastStateObj) {
+        try { lastSnapshot = JSON.stringify(lastStateObj); } catch { /* ignore */ }
+      }
+    }
     if (lastSnapshot) {
-      try { ws.send(lastSnapshot); } catch (_e) { /* */ }
+      try {
+        ws.send(lastSnapshot);
+        (ws as any)._hasFullSnapshot = true;
+      } catch (_e) { /* */ }
     }
   });
 
@@ -544,25 +569,52 @@ export function startStatusServer() {
   }, HEARTBEAT_MS);
 }
 
-/**
- * Broadcast a state snapshot to all connected clients.
- * @param {object} stateObj - Bot state to broadcast
- */
-export function broadcast(stateObj) {
-  if (!wss) return;
-
-  const json = JSON.stringify(stateObj);
-  lastSnapshot = json; // Always update for new clients connecting
-
-  // W9: Throttle broadcasts — skip if less than 750ms since last send
-  const now = Date.now();
-  if (now - lastBroadcastMs < BROADCAST_THROTTLE_MS) return;
-  lastBroadcastMs = now;
-
-  // Redis mirror stays throttled at 1 Hz even though browser WS ticks faster
-  if (now - lastRedisMirrorMs >= REDIS_MIRROR_MS) {
+function dispatchSnapshot(stateObj: Record<string, any>, now: number, wsDue: boolean, redisDue: boolean): void {
+  // Update Redis mirror at <= 1 Hz
+  if (redisDue) {
     lastRedisMirrorMs = now;
     void cacheStatusSnapshot(stateObj);
+  }
+  if (!wsDue || !wss) return;
+  lastBroadcastMs = now;
+
+  // Compute full JSON once (used for clients needing initial baseline or fallback)
+  let fullJson: string | null = null;
+  const getFullJson = () => {
+    if (fullJson === null) fullJson = JSON.stringify(stateObj);
+    lastSnapshot = fullJson;
+    return fullJson;
+  };
+
+  // Build compact delta payload omitting unchanged heavy sections
+  const hasAnySentBefore = lastHeavyRefs.size > 0;
+  let deltaJson: string | null = null;
+  if (hasAnySentBefore) {
+    const delta: Record<string, any> = { _delta: true };
+    for (const [k, v] of Object.entries(stateObj)) {
+      if ((HEAVY_DELTA_KEYS as readonly string[]).includes(k)) {
+        if (lastHeavyRefs.get(k) === v) continue;
+        let nextSer: string;
+        try { nextSer = JSON.stringify(v); } catch { nextSer = ''; }
+        if (nextSer && lastHeavyJson.get(k) === nextSer) {
+          lastHeavyRefs.set(k, v);
+          continue;
+        }
+        lastHeavyRefs.set(k, v);
+        if (nextSer) lastHeavyJson.set(k, nextSer);
+      }
+      delta[k] = v;
+    }
+    deltaJson = JSON.stringify(delta);
+    lastSnapshot = null; // materialized lazily on client connect or needsFull
+  } else {
+    for (const k of HEAVY_DELTA_KEYS) {
+      if (k in stateObj) {
+        lastHeavyRefs.set(k, stateObj[k]);
+        try { lastHeavyJson.set(k, JSON.stringify(stateObj[k])); } catch { /* ignore */ }
+      }
+    }
+    deltaJson = getFullJson();
   }
 
   for (const ws of wss.clients) {
@@ -573,9 +625,57 @@ export function broadcast(stateObj) {
         ws.terminate();
         continue;
       }
-      try { ws.send(json); } catch (_e) { ws.terminate(); }
+      const needsFull = !(ws as any)._hasFullSnapshot;
+      const payload = needsFull ? getFullJson() : deltaJson;
+      try {
+        ws.send(payload);
+        if (needsFull) (ws as any)._hasFullSnapshot = true;
+      } catch (_e) { ws.terminate(); }
     }
   }
+}
+
+/**
+ * Lazy broadcast: skips invoking `buildState()` and JSON serialization completely
+ * when no WS client is connected and Redis mirror is not due, or when throttled.
+ */
+export function broadcastLazy(buildState: () => Record<string, any>): void {
+  if (!wss) return;
+  lastStateBuilder = buildState;
+
+  const now = Date.now();
+  const hasClients = wss.clients.size > 0;
+  const wsDue = hasClients && (now - lastBroadcastMs >= BROADCAST_THROTTLE_MS);
+  const redisDue = now - lastRedisMirrorMs >= REDIS_MIRROR_MS;
+  if (!wsDue && !redisDue) return;
+
+  const stateObj = buildState();
+  lastStateObj = stateObj;
+  lastSnapshot = null;
+  dispatchSnapshot(stateObj, now, wsDue, redisDue);
+}
+
+/**
+ * Broadcast a state snapshot to all connected clients.
+ * @param {object} stateObj - Bot state to broadcast
+ */
+export function broadcast(stateObj) {
+  if (!wss) return;
+  lastStateObj = stateObj;
+  lastStateBuilder = null;
+  lastSnapshot = null;
+
+  const now = Date.now();
+  const hasClients = wss.clients.size > 0;
+  const wsDue = hasClients && (now - lastBroadcastMs >= BROADCAST_THROTTLE_MS);
+  const redisDue = now - lastRedisMirrorMs >= REDIS_MIRROR_MS;
+  if (!wsDue && !redisDue) {
+    // Preserve immediate full-snapshot availability when called directly in tests/boot
+    if (!hasClients) lastSnapshot = JSON.stringify(stateObj);
+    return;
+  }
+
+  dispatchSnapshot(stateObj, now, wsDue, redisDue);
 }
 
 /**
@@ -595,4 +695,8 @@ export function stopStatusServer() {
     log.info('Status server stopped');
   }
   lastSnapshot = null;
+  lastStateObj = null;
+  lastStateBuilder = null;
+  lastHeavyRefs.clear();
+  lastHeavyJson.clear();
 }

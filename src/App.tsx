@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useEffect, useRef, memo } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useEffect, useRef, memo } from 'react';
 import { useBotData } from './hooks/useBotData.ts';
 import { describeClobSource } from './components/clobSourceLabel.ts';
 import { useCountdown } from './hooks/useCountdown.ts';
@@ -11,17 +11,18 @@ import PredictPanel from './components/PredictPanel.tsx';
 import PolymarketPanel from './components/PolymarketPanel.tsx';
 import EdgePanel from './components/EdgePanel.tsx';
 import MLPanel from './components/MlPanel.tsx';
-import AccuracyPanel from './components/AccuracyPanel.tsx';
-import BetSizingPanel from './components/BetSizingPanel.tsx';
 import BotPanel from './components/BotPanel.tsx';
 import PositionPanel from './components/PositionPanel.tsx';
-import LimitOrderPanel from './components/LimitOrderPanel.tsx';
-import TraderDiscoveryPanel from './components/TraderDiscoveryPanel.tsx';
 import SessionInfo from './components/SessionInfo.tsx';
-import TapePanel from './components/TapePanel.tsx';
-import JournalTimeSeriesPanel from './components/JournalTimeSeriesPanel.tsx';
-import GlobalRiskPanel from './components/GlobalRiskPanel.tsx';
-import JevPanel from './components/JevPanel.tsx';
+const AccuracyPanel = lazy(() => import('./components/AccuracyPanel.tsx'));
+const BetSizingPanel = lazy(() => import('./components/BetSizingPanel.tsx'));
+const LimitOrderPanel = lazy(() => import('./components/LimitOrderPanel.tsx'));
+const TraderDiscoveryPanel = lazy(() => import('./components/TraderDiscoveryPanel.tsx'));
+const TapePanel = lazy(() => import('./components/TapePanel.tsx'));
+const JournalTimeSeriesPanel = lazy(() => import('./components/JournalTimeSeriesPanel.tsx'));
+const GlobalRiskPanel = lazy(() => import('./components/GlobalRiskPanel.tsx'));
+const JevPanel = lazy(() => import('./components/JevPanel.tsx'));
+const PANEL_FALLBACK = <div className="panel-loading" style={{ padding: 12, fontSize: 12, opacity: 0.6 }}>Loading…</div>;
 import DashboardShell from './components/dashboard/DashboardShell.tsx';
 import LoginPage, { AuthSplash } from './components/auth/LoginPage.tsx';
 import { useDashboardAuth } from './hooks/useDashboardAuth.ts';
@@ -653,7 +654,11 @@ const botData = useMemo(() => {
     return sendBotCommand('setTradingMode', { mode, confirm });
   }, [sendBotCommand]);
 
-  const shellStatus: ShellStatus = {
+  const onToggleBot = useCallback(() => {
+    void sendBotCommand(botPaused ? 'botResume' : 'botPause');
+  }, [sendBotCommand, botPaused]);
+
+  const shellStatus: ShellStatus = useMemo(() => ({
     btcPrice: data?.lastPrice ?? binancePrice ?? null,
     binancePrice: data?.lastPrice ?? binancePrice ?? null,
     oraclePrice: chainlinkResolved.price ?? null,
@@ -675,98 +680,104 @@ const botData = useMemo(() => {
     mlReady: mlStatus === 'ready',
     clobLabel: clobLabel ? { short: clobLabel.short, dotClass: clobLabel.dotClass } : null,
     error: error ? String(error) : null,
-  };
+  }), [
+    data?.lastPrice, binancePrice, chainlinkResolved.price, chainlinkResolved.source,
+    data?.priceToBeat, smoothTimeLeft, data?.timeLeftMin, data?.marketUp, data?.marketDown,
+    data?.bankroll, paperEquity, data?.stats?.dailyPnL, data?.stats?.wins, data?.stats?.losses,
+    data?.dryRun, botPaused, botConnected, data?.binanceConnected, chainlinkConnected,
+    mlStatus, clobLabel, error,
+  ]);
 
   const dashboardWidgets: DashboardWidget[] = !data ? [] : [
     {
       id: 'market', title: 'Market Pulse', icon: '◉', description: 'live BTC, PTB, countdown and UP/DOWN odds',
       category: 'market', accent: 'cyan', defaultW: 8, defaultH: 2, minW: 4, minH: 2,
-      defaultRect: { x: 0, y: 0, w: 8, h: 2 }, content: <CurrentPriceCard {...priceCardProps} />,
+      defaultRect: { x: 0, y: 0, w: 8, h: 2 }, render: () => <CurrentPriceCard {...priceCardProps} />,
     },
     {
       id: 'bot', title: 'Bot Core', icon: '⚙', description: 'mode, decision, risk and live sources',
       category: 'system', accent: 'mint', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 8, y: 0, w: 4, h: 2 }, content: <BotPanel connected={botConnected} data={botData} />,
+      defaultRect: { x: 8, y: 0, w: 4, h: 2 }, render: () => <BotPanel connected={botConnected} data={botData} />,
     },
     {
       id: 'priceChart', title: 'BTC 15m Chart', icon: '∿', description: 'live Polymarket-style Chainlink price & PTB curve',
       category: 'market', accent: 'cyan', defaultW: 12, defaultH: 3, minW: 4, minH: 2,
-      defaultRect: { x: 0, y: 2, w: 12, h: 3 }, content: <PriceChartPanel data={priceChartData} />,
+      defaultRect: { x: 0, y: 2, w: 12, h: 3 }, render: () => <PriceChartPanel data={priceChartData} />,
     },
     {
       id: 'prediction', title: 'Prediction', icon: '◆', description: 'model probability and recommendation',
       category: 'strategy', accent: 'cyan', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 0, y: 5, w: 4, h: 3 }, content: <PredictPanel data={predictData} />,
+      defaultRect: { x: 0, y: 5, w: 4, h: 3 }, render: () => <PredictPanel data={predictData} />,
     },
     {
       id: 'edge', title: 'Edge Analysis', icon: '⚖', description: 'edge, agreement and regime',
       category: 'strategy', accent: 'mint', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 4, y: 5, w: 4, h: 3 }, content: <EdgePanel data={edgeData} />,
+      defaultRect: { x: 4, y: 5, w: 4, h: 3 }, render: () => <EdgePanel data={edgeData} />,
     },
     {
       id: 'polymarket', title: 'Polymarket', icon: '◈', description: 'market book, liquidity and CLOB health',
       category: 'market', accent: 'violet', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 8, y: 5, w: 4, h: 3 }, content: <PolymarketPanel data={polyData} />,
+      defaultRect: { x: 8, y: 5, w: 4, h: 3 }, render: () => <PolymarketPanel data={polyData} />,
     },
     {
       id: 'ta', title: 'TA Matrix', icon: '▥', description: 'trend, momentum, volatility and flow',
       category: 'strategy', accent: 'ember', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 0, y: 8, w: 4, h: 3 }, content: <TAIndicators data={taData} />,
+      defaultRect: { x: 0, y: 8, w: 4, h: 3 }, render: () => <TAIndicators data={taData} />,
     },
     {
       id: 'ml', title: 'ML Engine', icon: '◍', description: 'XGBoost + LightGBM inference',
       category: 'strategy', accent: 'violet', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 4, y: 8, w: 4, h: 3 }, content: <MLPanel data={mlData} sendBotCommand={sendBotCommand} />,
+      defaultRect: { x: 4, y: 8, w: 4, h: 3 }, render: () => <MLPanel data={mlData} sendBotCommand={sendBotCommand} />,
     },
     {
       id: 'jev', title: 'JEV Layer', icon: '◇', description: 'independent judgment, shadow mode',
       category: 'strategy', accent: 'ember', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 8, y: 8, w: 4, h: 2 }, content: <JevPanel data={jevData} />,
+      defaultRect: { x: 8, y: 8, w: 4, h: 2 }, render: () => <Suspense fallback={PANEL_FALLBACK}><JevPanel data={jevData} /></Suspense>,
     },
     {
       id: 'betSizing', title: 'Bet Sizing', icon: '⌁', description: 'Kelly, bankroll and risk budget',
       category: 'strategy', accent: 'mint', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 0, y: 11, w: 4, h: 2 }, content: <BetSizingPanel data={betSizingData} setBankroll={setBankroll} />,
+      defaultRect: { x: 0, y: 11, w: 4, h: 2 }, render: () => <Suspense fallback={PANEL_FALLBACK}><BetSizingPanel data={betSizingData} setBankroll={setBankroll} /></Suspense>,
     },
     {
       id: 'position', title: 'Positions', icon: '▣', description: 'open book, exits and recent fills',
       category: 'system', accent: 'cyan', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 4, y: 11, w: 4, h: 2 }, content: <PositionPanel data={positionData} sendBotCommand={sendBotCommand} />,
+      defaultRect: { x: 4, y: 11, w: 4, h: 2 }, render: () => <PositionPanel data={positionData} sendBotCommand={sendBotCommand} />,
     },
     {
       id: 'session', title: 'Session', icon: '◷', description: 'market clock and session state',
       category: 'market', accent: 'ember', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 8, y: 11, w: 4, h: 2 }, content: <SessionInfo />,
+      defaultRect: { x: 8, y: 11, w: 4, h: 2 }, render: () => <SessionInfo />,
     },
     {
       id: 'accuracy', title: 'Accuracy', icon: '✓', description: 'Brier, calibration, streak and margin',
       category: 'analytics', accent: 'mint', defaultW: 6, defaultH: 3, minW: 4, minH: 2,
-      defaultRect: { x: 0, y: 13, w: 6, h: 3 }, content: <AccuracyPanel data={accuracyData} />,
+      defaultRect: { x: 0, y: 13, w: 6, h: 3 }, render: () => <Suspense fallback={PANEL_FALLBACK}><AccuracyPanel data={accuracyData} /></Suspense>,
     },
     {
       id: 'journal', title: 'Journal Analytics', icon: '⌁', description: 'equity, sessions, hourly edge',
       category: 'analytics', accent: 'violet', defaultW: 6, defaultH: 3, minW: 4, minH: 2,
-      defaultRect: { x: 6, y: 13, w: 6, h: 3 }, content: <JournalTimeSeriesPanel data={journalAnalyticsData} sendBotCommand={sendBotCommand} />,
+      defaultRect: { x: 6, y: 13, w: 6, h: 3 }, render: () => <Suspense fallback={PANEL_FALLBACK}><JournalTimeSeriesPanel data={journalAnalyticsData} sendBotCommand={sendBotCommand} /></Suspense>,
     },
     {
       id: 'tape', title: 'Market Tape', icon: '◫', description: 'recorder health and coverage',
       category: 'analytics', accent: 'cyan', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 0, y: 16, w: 4, h: 2 }, content: <TapePanel tape={tapeData} />,
+      defaultRect: { x: 0, y: 16, w: 4, h: 2 }, render: () => <Suspense fallback={PANEL_FALLBACK}><TapePanel tape={tapeData} /></Suspense>,
     },
     {
       id: 'limitOrder', title: 'Limit Order', icon: '↔', description: 'passive order lifecycle',
       category: 'strategy', accent: 'ember', defaultW: 4, defaultH: 2, minW: 3, minH: 2,
-      defaultRect: { x: 4, y: 16, w: 4, h: 2 }, content: <LimitOrderPanel data={limitOrderData} />,
+      defaultRect: { x: 4, y: 16, w: 4, h: 2 }, render: () => <Suspense fallback={PANEL_FALLBACK}><LimitOrderPanel data={limitOrderData} /></Suspense>,
     },
     {
       id: 'traderDiscovery', title: 'Trader Discovery', icon: '⌖', description: 'wallet scan and simulation',
       category: 'analytics', accent: 'violet', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 8, y: 16, w: 4, h: 3 }, content: <TraderDiscoveryPanel sendBotCommand={sendBotCommand} />,
+      defaultRect: { x: 8, y: 16, w: 4, h: 3 }, render: () => <Suspense fallback={PANEL_FALLBACK}><TraderDiscoveryPanel sendBotCommand={sendBotCommand} /></Suspense>,
     },
     {
       id: 'globalRisk', title: 'Global Risk', icon: '◈', description: 'macro, geopolitics and news',
       category: 'market', accent: 'ember', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      content: <GlobalRiskPanel data={globalRiskData} />,
+      render: () => <Suspense fallback={PANEL_FALLBACK}><GlobalRiskPanel data={globalRiskData} /></Suspense>,
     },
   ];
 
@@ -778,7 +789,7 @@ const botData = useMemo(() => {
       onReconnect={reconnect}
       onLogout={onLogout}
       onSetTradingMode={setTradingMode}
-      onToggleBot={() => sendBotCommand(botPaused ? 'botResume' : 'botPause')}
+      onToggleBot={onToggleBot}
     />
   );
 }

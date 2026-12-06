@@ -18,6 +18,13 @@ import { createLogger } from '../logger.ts';
 
 const log = createLogger('ClobWS');
 
+let _onTick: (() => void) | null = null;
+
+/** Register a callback invoked whenever serving CLOB book/trade quotes update. */
+export function setOnClobTick(cb: (() => void) | null): void {
+  _onTick = cb;
+}
+
 const WS_URL = CONFIG.polymarket?.clobWsUrl || 'wss://ws-subscriptions-clob.polymarket.com/ws/market';
 const PING_MS = CONFIG.polymarket?.clobPingIntervalMs || 10_000;
 const HEARTBEAT_DEAD_MS = 15_000;
@@ -448,6 +455,7 @@ function newSocket() {
           clearWatchdog(socket);
           if (socket === pending) promote(socket);
           else if (socket === ws) replacementBackoffMs = 0; // feed is healthy again
+          if (socket === ws) _onTick?.();
         }
       } catch (err) {
         if (++_parseErrors % 100 === 1) log.debug(`WS parse error (${_parseErrors}): ${err.message}`);

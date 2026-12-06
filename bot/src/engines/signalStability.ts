@@ -87,7 +87,7 @@ export function updateConfirmation(side: string, now = Date.now()): void {
 export function decayConfirmation(now = Date.now()): void {
   if (signalConfirmCount > 0) {
     const rawDt = lastConfirmUpdateMs != null ? Math.max(0, now - lastConfirmUpdateMs) : _actualPollMs;
-    const step = Math.max(_actualPollMs, Math.min(rawDt, MAX_CONFIRM_STEP_MS));
+    const step = lastConfirmUpdateMs != null ? Math.min(rawDt, MAX_CONFIRM_STEP_MS) : _actualPollMs;
     signalConfirmCount--;
     signalConfirmMs = Math.max(0, signalConfirmMs - step);
     lastConfirmUpdateMs = now;

@@ -9,14 +9,26 @@
 import { FI, resolveFeatureIdx } from './featureMap.ts';
 import { calibrateLogitWith, parsePlattByPhase, type PlattByPhaseMap } from './calibration.ts';
 
+interface FlatLgbForest {
+  treeCount: number;
+  roots: Int32Array;
+  featureIdx: Int32Array;
+  yes: Int32Array;
+  no: Int32Array;
+  missing: Int32Array;
+  thresholdOrLeaf: Float64Array;
+}
+
 // ═══ Module state ═══
 let lgbTrees = null;       // Array of pre-indexed tree Maps
+let compiledLgbForest: FlatLgbForest | null = null;
 let lgbNumTrees = 0;
 let lgbInitScore = 0;
 let lgbPlattA = 1.0;
 let lgbPlattB = 0.0;
 let lgbPlattOnLogits = false; // v9: Platt on raw logits
 let lgbPlattByPhase: PlattByPhaseMap | null = null;
+let lgbMinutesLeftNormIdx = -1;
 let lgbLoading = false;
 let lgbError = null;
 
@@ -90,6 +102,82 @@ function evaluateLgbTree(nodeMap, features) {
   return 0;
 }
 
+function compileLgbForest(trees: Map<number, any>[]): FlatLgbForest {
+  const treeCount = trees.length;
+  let totalNodes = 1; // index 0 = sentinel leaf 0
+  for (let t = 0; t < treeCount; t++) totalNodes += trees[t].size;
+
+  const roots = new Int32Array(treeCount);
+  const featureIdx = new Int32Array(totalNodes);
+  const yes = new Int32Array(totalNodes);
+  const no = new Int32Array(totalNodes);
+  const missing = new Int32Array(totalNodes);
+  const thresholdOrLeaf = new Float64Array(totalNodes);
+
+  featureIdx[0] = -1;
+
+  let cursor = 1;
+  for (let t = 0; t < treeCount; t++) {
+    const nodeMap = trees[t];
+    if (!nodeMap || !nodeMap.has(0)) {
+      roots[t] = 0;
+      continue;
+    }
+    const idToFlat = new Map<number, number>();
+    for (const nodeId of nodeMap.keys()) {
+      idToFlat.set(nodeId, cursor++);
+    }
+    roots[t] = idToFlat.get(0) ?? 0;
+
+    for (const [nodeId, node] of nodeMap) {
+      const slot = idToFlat.get(nodeId)!;
+      if (node.leaf !== undefined) {
+        featureIdx[slot] = -1;
+        thresholdOrLeaf[slot] = node.leaf;
+      } else {
+        featureIdx[slot] = node.featureIdx >= 0 ? node.featureIdx : -2;
+        thresholdOrLeaf[slot] = node.threshold;
+        const y = idToFlat.get(node.yes) ?? 0;
+        const n = idToFlat.get(node.no) ?? 0;
+        yes[slot] = y;
+        no[slot] = n;
+        missing[slot] = node.defaultLeft ? y : n;
+      }
+    }
+  }
+
+  return { treeCount, roots, featureIdx, yes, no, missing, thresholdOrLeaf };
+}
+
+function evaluateFlatLgbForest(forest: FlatLgbForest, features: ArrayLike<number>): number {
+  const { roots, featureIdx, yes, no, missing, thresholdOrLeaf, treeCount } = forest;
+  const fLen = features.length;
+  let sum = 0;
+
+  for (let t = 0; t < treeCount; t++) {
+    let ptr = roots[t];
+    for (let depth = 0; depth < 200; depth++) {
+      const idx = featureIdx[ptr];
+      if (idx === -1) {
+        sum += thresholdOrLeaf[ptr];
+        break;
+      }
+      if (idx < 0 || idx >= fLen) {
+        ptr = missing[ptr];
+        continue;
+      }
+      const val = features[idx];
+      if (val !== val || val === undefined) {
+        ptr = missing[ptr];
+        continue;
+      }
+      ptr = val <= thresholdOrLeaf[ptr] ? yes[ptr] : no[ptr];
+    }
+  }
+
+  return sum;
+}
+
 /**
  * Initialize LightGBM from a pre-parsed JSON object (for Node.js bot).
  * @param {object} raw - parsed lightgbm_model.json
@@ -103,6 +191,8 @@ export function loadLgbModelFromData(raw) {
   lgbPlattB = raw.platt_b ?? 0.0;
   lgbPlattOnLogits = raw.platt_on_logits ?? false;
   lgbPlattByPhase = parsePlattByPhase(raw.platt_by_phase);
+  const mlIdx = resolveFeatureIdx('minutes_left_norm');
+  lgbMinutesLeftNormIdx = mlIdx >= 0 ? mlIdx : FI.minutes_left_norm;
 
   const treeInfos = raw.tree_info || [];
   const numTrees = Math.min(raw.num_trees ?? treeInfos.length, treeInfos.length);
@@ -113,6 +203,7 @@ export function loadLgbModelFromData(raw) {
   }
 
   lgbTrees = trees;
+  compiledLgbForest = compileLgbForest(trees);
   lgbNumTrees = numTrees;
   return true;
 }
@@ -176,15 +267,19 @@ export function predictLgb(features) {
   if (!lgbTrees) return null;
 
   let logit = lgbInitScore;
-  for (let i = 0; i < lgbNumTrees; i++) {
-    logit += evaluateLgbTree(lgbTrees[i], features);
+  if (compiledLgbForest) {
+    logit += evaluateFlatLgbForest(compiledLgbForest, features);
+  } else {
+    for (let i = 0; i < lgbNumTrees; i++) {
+      logit += evaluateLgbTree(lgbTrees[i], features);
+    }
   }
 
   let prob;
   if (lgbPlattOnLogits) {
     // v9: Platt on raw logits — sigmoid(A*logit + B), with optional per-phase scaling
-    const mlIdx = resolveFeatureIdx('minutes_left_norm');
-    const mlNorm = features[mlIdx >= 0 ? mlIdx : FI.minutes_left_norm];
+    const mlIdx = lgbMinutesLeftNormIdx >= 0 ? lgbMinutesLeftNormIdx : FI.minutes_left_norm;
+    const mlNorm = features[mlIdx];
     prob = calibrateLogitWith(logit, lgbPlattA, lgbPlattB, lgbPlattByPhase, mlNorm);
   } else {
     // Legacy: sigmoid first, then Platt on probability (double-sigmoid)
@@ -202,10 +297,12 @@ export function predictLgb(features) {
  */
 export function unloadLgbModel() {
   lgbTrees = null;
+  compiledLgbForest = null;
   lgbNumTrees = 0;
   lgbInitScore = 0;
   lgbPlattA = 1.0;
   lgbPlattB = 0.0;
   lgbPlattOnLogits = false;
   lgbPlattByPhase = null;
+  lgbMinutesLeftNormIdx = -1;
 }

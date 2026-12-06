@@ -7,7 +7,7 @@
  * Extracted from loop.js lines 821-1011 (indicators, scoring, ML, edge, etc.).
  */
 
-import { computeAllIndicators } from '../../../src/hooks/computeIndicators.ts';
+import { computeAllIndicators, type AllIndicatorsResult } from '../../../src/hooks/computeIndicators.ts';
 import { scoreDirection, applyTimeAwareness } from '../../../src/engines/probability.ts';
 import { computeEdge } from '../../../src/engines/edge.ts';
 import { analyzeOrderbook } from '../../../src/engines/orderbook.ts';
@@ -88,7 +88,39 @@ export function computeLeadLagImpulse({
 }
 
 // ── Module state: market price ring buffer (for momentum calculation) ──
-const marketUpHistory = { buf: new Float64Array(24), idx: 0, count: 0 };
+const marketUpHistory = { buf: new Float64Array(24), idx: 0, count: 0, lastPushMs: 0 };
+const MARKET_UP_RING_STEP_MS = 50;
+
+let _indCacheKey = '';
+let _indCacheVal: AllIndicatorsResult | null = null;
+let _agg5mCacheKey = '';
+let _agg5mCacheVal: ReturnType<typeof aggregate5m> | null = null;
+
+function candleCacheKey(candles1m: any[], lastPrice?: number): string {
+  const n = candles1m?.length ?? 0;
+  const first = n > 0 ? candles1m[0] : null;
+  const last = n > 0 ? candles1m[n - 1] : null;
+  const base = `${n}:${first?.openTime ?? 0}:${last?.openTime ?? 0}:${last?.close ?? 0}:${last?.high ?? 0}:${last?.low ?? 0}:${last?.volume ?? 0}`;
+  return lastPrice !== undefined ? `${base}:${lastPrice}` : base;
+}
+
+function getCached5m(klines1m: any[]) {
+  const key = candleCacheKey(klines1m);
+  if (_agg5mCacheVal && _agg5mCacheKey === key) return _agg5mCacheVal;
+  const val = aggregate5m(klines1m).slice(-CANDLES_5M);
+  _agg5mCacheKey = key;
+  _agg5mCacheVal = val;
+  return val;
+}
+
+function sameLastCandle(a: any[], b: any[]): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  if (a.length === 0) return true;
+  const la = a[a.length - 1];
+  const lb = b[b.length - 1];
+  return la?.openTime === lb?.openTime && la?.close === lb?.close && la?.high === lb?.high && la?.low === lb?.low;
+}
 
 // ── Timestamped UP-price history (feature pipeline v2) ──
 // market_price_momentum has to mean "change over the last 60s" here exactly as
@@ -169,7 +201,7 @@ export function recordBtcMicrostructure(
 export function resetMarketUpHistory() {
   marketUpHistory.buf.fill(0);
   marketUpHistory.idx = 0;
-  marketUpHistory.count = 0;
+  marketUpHistory.count = 0; marketUpHistory.lastPushMs = 0; _indCacheKey = ''; _indCacheVal = null; _agg5mCacheKey = ''; _agg5mCacheVal = null;
   marketUpTimed.slug = null;
   marketUpTimed.points = [];
   btcMicroTimed.slug = null;
@@ -277,7 +309,16 @@ export function computeSignals({
   marketEndMs = null,
 }: any) {
   // ── Compute all indicators ──
-  const ind = computeAllIndicators({ candles: klines1m, klines5m, lastPrice });
+  const last5m = Array.isArray(klines5m) && klines5m.length > 0 ? klines5m[klines5m.length - 1] : null;
+  const indKey = `${candleCacheKey(klines1m, lastPrice)}|${klines5m?.length ?? 0}:${last5m?.openTime ?? 0}:${last5m?.close ?? 0}`;
+  let ind: AllIndicatorsResult;
+  if (_indCacheVal && _indCacheKey === indKey) {
+    ind = _indCacheVal;
+  } else {
+    ind = computeAllIndicators({ candles: klines1m, klines5m, lastPrice });
+    _indCacheKey = indKey;
+    _indCacheVal = ind;
+  }
   const {
     closes, vwapSeries, vwapNow, vwapSlope, vwapDist,
     rsiNow, rsiSlope, macd, consec, vwapCrossCount,
@@ -344,10 +385,10 @@ export function computeSignals({
   // M18: Ring buffer uses fixed candle count (12 polls), not time-based.
   // At 3s polls = 36s window; at 5s polls = 60s window. Consider timestamped entries for consistency.
   let marketPriceMomentum = 0;
-  if (marketUp != null) {
+  if (marketUp != null) { if (now - marketUpHistory.lastPushMs >= MARKET_UP_RING_STEP_MS) { marketUpHistory.lastPushMs = now;
     marketUpHistory.buf[marketUpHistory.idx] = marketUp;
     marketUpHistory.idx = (marketUpHistory.idx + 1) % marketUpHistory.buf.length;
-    if (marketUpHistory.count < marketUpHistory.buf.length) marketUpHistory.count++;
+    if (marketUpHistory.count < marketUpHistory.buf.length) marketUpHistory.count++; }
 
     if (marketUpHistory.count >= 12) {
       const pastIdx = (marketUpHistory.idx - 12 + marketUpHistory.buf.length) % marketUpHistory.buf.length;
@@ -502,10 +543,10 @@ export function computeSignals({
    * 5m candles are aggregated from this poll's 1m candles, exactly as training
    * does, not taken from the separately cached 5m fetch (up to 10s staler).
    */
-  function predictWithSharedBuilder() {
+  function predictWithSharedBuilder() { const candles5m = getCached5m(klines1m);
     const inputs = buildMlFeatureInputs({
       candles1m: klines1m,
-      candles5m: aggregate5m(klines1m).slice(-CANDLES_5M),
+      candles5m,
       lastPrice,
       windowOpenPrice: binanceWindowOpen,
       minutesLeft: timeLeftMin,
@@ -522,6 +563,7 @@ export function computeSignals({
       twapPhysicsZ: twapZ,
       binanceDelta3s,
       oracleDelta3s,
+      precomputedInd: sameLastCandle(candles5m, klines5m) ? ind : undefined,
     });
     return getMLPrediction(inputs.marketState, timeAware.adjustedUp, regimeInfo.regime,
       { featureRuleProbUp: inputs.ruleProbUp, ...(clobUsable && orderbookUp && marketUp != null && marketUp > 0.01 && marketUp < 0.99 ? { hybridInputs: buildHybridOverlayInputs(v4Signals, orderbookSignal, orderbookUp, timeLeftMin, candleWindowMinutes, marketUp, inputs.ruleProbUp) } : {}) });

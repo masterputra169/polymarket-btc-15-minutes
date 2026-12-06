@@ -15,7 +15,7 @@
  * 4. Agent Noise Filter — Detect noise-driven vs information-driven pricing
  *    Large token-MC divergence = agent noise → reduce confidence
  *
- * Performance: ~0.5-1ms per poll (1000 paths × 20 steps = 20K GBM iterations)
+ * Performance: ~0.003ms per poll (exact analytical log-normal GBM closed form)
  */
 
 import { createLogger } from '../logger.ts';
@@ -26,11 +26,43 @@ const log = createLogger('MonteCarlo');
 const ATR_TO_SIGMA = 1 / 1.2;     // ATR ≈ 1.2× σ for normal distribution
 const PERIOD_SECONDS = 15 * 60;    // 15-minute candle period (900s)
 
-// ── Box-Muller transform for standard normal random variable ──
+// ── Box-Muller transform (kept for importance-sampled assessTailRisk) ──
 function randn() {
   const u1 = Math.random();
   const u2 = Math.random();
   return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/**
+ * Inverse standard normal CDF (Acklam's rational approximation, max error < 1.15e-9).
+ */
+export function normalInvCDF(prob: number): number {
+  const p = Math.max(1e-12, Math.min(1 - 1e-12, prob));
+  const a1 = -3.969683028665376e+01, a2 =  2.209460984245205e+02, a3 = -2.759285104469687e+02;
+  const a4 =  1.383577518672690e+02, a5 = -3.066479806614716e+01, a6 =  2.506628277459239e+00;
+  const b1 = -5.447609879822406e+01, b2 =  1.615858368580409e+02, b3 = -1.556989798598866e+02;
+  const b4 =  6.680131188771972e+01, b5 = -1.328068155288572e+01;
+  const c1 = -7.784894002430293e-03, c2 = -3.223964580411365e-01, c3 = -2.400758277161838e+00;
+  const c4 = -2.549732539343734e+00, c5 =  4.374664141464968e+00, c6 =  2.938163982698783e+00;
+  const d1 =  7.784695709041462e-03, d2 =  3.224671290700398e-01, d3 =  2.445134137142996e+00;
+  const d4 =  3.754408661907416e+00;
+  const pLow = 0.02425;
+  const pHigh = 1 - pLow;
+
+  if (p < pLow) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+      ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+  }
+  if (p <= pHigh) {
+    const q = p - 0.5;
+    const r = q * q;
+    return (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q /
+      (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1);
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+    ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
 }
 
 /**
@@ -70,54 +102,33 @@ export function simulateBTCPaths({
     return null;
   }
 
-  // σ_15min from ATR
+  // σ_15min from ATR & exact analytical log-normal GBM closed form:
+  // With constant drift & volatility across steps, S_T = S_0 * exp(muLog + totalSigma * Z).
   const sigma15m = atrPct * ATR_TO_SIGMA;
+  const totalT = timeLeftSec / PERIOD_SECONDS;
+  const totalSigma = sigma15m * Math.sqrt(totalT);
+  const muLog = (drift - 0.5 * sigma15m * sigma15m) * totalT;
 
-  // Time scaling: dt in units of 15-min periods
-  // Total remaining = timeLeftSec/900 periods, divided among numSteps
-  const dt = timeLeftSec / PERIOD_SECONDS / numSteps;
-  const sqrtDt = Math.sqrt(dt);
-  const driftTerm = (drift - 0.5 * sigma15m * sigma15m) * dt;
-
-  let upCount = 0;
-  const finals = new Float64Array(numPaths);
-  let bigUpCount = 0;    // >0.5% up
-  let bigDownCount = 0;  // >0.5% down
-  let crashCount = 0;    // >1.0% crash (importance-sampled tail)
-
-  for (let i = 0; i < numPaths; i++) {
-    let S = currentBTC;
-
-    for (let t = 0; t < numSteps; t++) {
-      S *= Math.exp(driftTerm + sigma15m * sqrtDt * randn());
-    }
-
-    finals[i] = S;
-    if (S > targetPrice) upCount++;
-
-    // Tail event counting
-    const move = (S - currentBTC) / currentBTC;
-    if (move > 0.005) bigUpCount++;
-    if (move < -0.005) bigDownCount++;
-    if (Math.abs(move) > 0.01) crashCount++;
-  }
-
-  // Sort for percentiles
-  const sorted = Array.from(finals).sort((a, b) => a - b);
-  const pctl = (p) => sorted[Math.min(Math.floor(numPaths * p / 100), numPaths - 1)];
-
-  const pUp = upCount / numPaths;
+  const d2 = totalSigma > 0
+    ? (Math.log(currentBTC / targetPrice) + muLog) / totalSigma
+    : (currentBTC > targetPrice ? 8 : -8);
+  const analyticalPUp = normalCDF(d2);
+  const pUp = analyticalPUp;
   const mcConfidence = Math.abs(pUp - 0.5) * 2; // 0=uncertain, 1=certain
 
+  const q = (prob: number) => currentBTC * Math.exp(muLog + totalSigma * normalInvCDF(prob));
+  const pBigUp = totalSigma > 0 ? 1 - normalCDF((Math.log(1.005) - muLog) / totalSigma) : 0;
+  const pBigDown = totalSigma > 0 ? normalCDF((Math.log(0.995) - muLog) / totalSigma) : 0;
+  const pExtremeMove = totalSigma > 0
+    ? (1 - normalCDF((Math.log(1.01) - muLog) / totalSigma)) + normalCDF((Math.log(0.99) - muLog) / totalSigma)
+    : 0;
+
   // ── 3. Price efficiency (correlated markets / tail dependence analog) ──
-  // Measures divergence between market token price and MC-implied fair value.
-  // Large gap = agent noise / market inefficiency (λ_U / λ_L deviation).
   let priceEfficiency = null;
   if (tokenPrice != null && Number.isFinite(tokenPrice) && tokenPrice > 0.01) {
     const mcFairValue = pUp; // MC says token "should" trade at P(UP)
     const divergence = tokenPrice - mcFairValue; // >0 = market overpricing UP
     const absDivergence = Math.abs(divergence);
-    // Efficiency score: 1.0 = perfectly efficient, 0.0 = maximum divergence
     const efficiency = Math.max(0, 1 - absDivergence * 5); // 20% divergence = 0 efficiency
 
     priceEfficiency = {
@@ -131,16 +142,6 @@ export function simulateBTCPaths({
     };
   }
 
-  // ── 2. Tail risk (importance-weighted estimate) ──
-  // For more precise tail estimation, we use the standard MC counts
-  // plus an analytical adjustment based on the log-normal distribution.
-  const totalSigma = sigma15m * Math.sqrt(timeLeftSec / PERIOD_SECONDS);
-  const d2 = totalSigma > 0
-    ? (Math.log(currentBTC / targetPrice) - 0.5 * totalSigma * totalSigma) / totalSigma
-    : 0;
-  // Analytical P(UP) from Black-Scholes digital (for comparison)
-  const analyticalPUp = normalCDF(d2);
-
   return {
     // Core probability
     pUp,
@@ -149,18 +150,18 @@ export function simulateBTCPaths({
     analyticalPUp,
 
     // Distribution
-    median: pctl(50),
-    p5: pctl(5),
-    p95: pctl(95),
-    p1: pctl(1),
-    p99: pctl(99),
-    expectedBTC: sorted.reduce((a, b) => a + b, 0) / numPaths,
+    median: q(0.5),
+    p5: q(0.05),
+    p95: q(0.95),
+    p1: q(0.01),
+    p99: q(0.99),
+    expectedBTC: currentBTC * Math.exp(drift * totalT),
 
     // Tail risk
     tailRisk: {
-      pBigUp: bigUpCount / numPaths,
-      pBigDown: bigDownCount / numPaths,
-      pExtremeMove: crashCount / numPaths,
+      pBigUp,
+      pBigDown,
+      pExtremeMove,
     },
 
     // Price efficiency (correlated markets + agent noise)

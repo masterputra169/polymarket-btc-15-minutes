@@ -13,7 +13,7 @@ import { createLogger } from '../logger.ts';
 // Import ML internals to populate shared state
 import * as S from '../../../src/engines/ml/state.ts';
 import { setBaseFeatureCount } from '../../../src/engines/ml/state.ts';
-import { indexTree } from '../../../src/engines/ml/treeEval.ts';
+import { compileForest, indexTree } from '../../../src/engines/ml/treeEval.ts';
 import { loadLgbModelFromData, isLgbReady } from '../../../src/engines/ml/lgbPredictor.ts';
 import { parsePlattByPhase, setPlattByPhase } from '../../../src/engines/ml/calibration.ts';
 import {
@@ -137,6 +137,7 @@ export function loadMLModelFromDisk(force = false): boolean {
 
     S.setState({
       processedTrees: trees,
+      compiledXgbForest: compileForest(trees),
       numUsableTrees: usable,
       modelMemoryKB: memKB,
       isLoading: false,

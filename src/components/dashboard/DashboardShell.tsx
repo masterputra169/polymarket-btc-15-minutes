@@ -23,7 +23,8 @@ export interface DashboardWidget {
   minW?: number;
   minH?: number;
   defaultRect?: Rect;
-  content: ReactNode;
+  content?: ReactNode;
+  render?: () => ReactNode;
 }
 
 export interface ShellStatus {
@@ -948,7 +949,7 @@ export default function DashboardShell({ widgets, status, loading, onToggleBot, 
                       <button className="dash-widget__hide" onPointerDown={e => e.stopPropagation()} onClick={() => toggleWidget(widget.id)} title="Hide widget">×</button>
                     )}
                   </header>
-                  <div className="dash-widget__body">{widget.content}</div>
+                  <div className="dash-widget__body">{widget.render ? widget.render() : widget.content}</div>
                   {editMode && (
                     <div
                       className="dash-widget__resize"

@@ -52,15 +52,15 @@ import { forceDryRunEnv } from './src/trading/tradingMode.ts';
 import { initClobClient, verifyClobV2Readiness, cancelAllOrders, getOpenOrders, getUsdcBalance, updateConditionalApproval, stopClobHeartbeat } from './src/trading/clobClient.ts';
 import { GTD_MIN_LEAD_SEC, worstCaseLimitLeadSec } from './src/trading/orderConstraints.ts';
 import { initDataStreams, shutdownDataStreams, isDataStreamsConfigured } from './src/adapters/chainlinkDataStreams.ts';
-import { connect as connectBinanceWs, disconnect as disconnectBinanceWs, getPrice as getBinanceWsPrice } from './src/streams/binanceWs.ts';
+import { connect as connectBinanceWs, disconnect as disconnectBinanceWs, getPrice as getBinanceWsPrice, setOnBinanceTick } from './src/streams/binanceWs.ts';
 import { connect as connectCoinbaseWs, disconnect as disconnectCoinbaseWs } from './src/streams/coinbaseWs.ts';
 import { connectClobUserWs, disconnectClobUserWs } from './src/streams/clobUserWs.ts';
-import { connect as connectClobWs, disconnect as disconnectClobWs } from './src/streams/clobWs.ts';
+import { connect as connectClobWs, disconnect as disconnectClobWs, setOnClobTick } from './src/streams/clobWs.ts';
 import { connect as connectPolyLiveWs, disconnect as disconnectPolyLiveWs, getPrice as getPolyLiveWsPrice } from './src/streams/polymarketLiveWs.ts';
 import { startTwapFeed, stopTwapFeed, getLatestTwap, getTwapFeedHealth } from './src/streams/chainlinkTwap.ts';
 import { connect as connectChainlinkWss, disconnect as disconnectChainlinkWss, getPrice as getChainlinkWssPrice } from './src/streams/chainlinkWss.ts';
 import { startMarketTape, stopMarketTape } from './src/tape/marketTape.ts';
-import { pollOnce, pauseBot, resumeBot, registerPositionCallback, resetEntryRegime, getPriceToBeatForTape, runWithModelSwitchLock, resetAfterModelSwitch } from './src/loop.ts';
+import { pollOnce, scheduleImmediatePoll, pauseBot, resumeBot, registerPositionCallback, resetEntryRegime, getPriceToBeatForTape, runWithModelSwitchLock, resetAfterModelSwitch } from './src/loop.ts';
 import { startStatusServer, stopStatusServer, registerBotControl, registerPositionManager, registerTraderDiscovery, registerUsdcSync, registerModelControl } from './src/statusServer.ts';
 import { hasPendingOrder } from './src/trading/fillTracker.ts';
 import { isLimitOrderActive } from './src/engines/limitOrderManager.ts';
@@ -421,6 +421,8 @@ async function main() {
   await new Promise(r => setTimeout(r, 500));
 
   await pollOnce();
+  setOnBinanceTick(scheduleImmediatePoll);
+  setOnClobTick(scheduleImmediatePoll);
   const intervalId = setInterval(pollOnce, POLL_MS);
   // Exit non-zero if polls stop completing (alive but blind) so the supervisor
   // restarts us — the only watchdog available on a hosted platform.
@@ -474,6 +476,8 @@ async function main() {
     if (macroIntervalId) clearInterval(macroIntervalId);
 
     // Disconnect WebSockets
+    setOnBinanceTick(null);
+    setOnClobTick(null);
     disconnectBinanceWs();
     disconnectCoinbaseWs();
     disconnectClobWs();

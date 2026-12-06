@@ -5,7 +5,7 @@
  * and live CLOB L2 book microstructure.
  */
 
-import { evaluateTreeFast, indexTree, type IndexedTree, type RawTreeNode } from './treeEval.ts';
+import { compileForest, evaluateFlatForest, evaluateTreeFast, indexTree, type FlatForest, type IndexedTree, type RawTreeNode } from './treeEval.ts';
 
 export const HYBRID_RESIDUAL_FEATURES = [
   'oracle_ptb_dist_pct',
@@ -62,6 +62,7 @@ let requiresBaseModelId: string | null = null;
 let logitEps = 1e-4;
 let featureNames: string[] = [...HYBRID_RESIDUAL_FEATURES];
 let indexedTrees: IndexedTree[] | null = null;
+let compiledForest: FlatForest | null = null;
 let loadedMetrics: Record<string, unknown> | null = null;
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -115,6 +116,7 @@ export function loadHybridResidualFromData(raw: unknown): boolean {
 
   featureNames = names;
   indexedTrees = trees;
+  compiledForest = compileForest(trees);
   loadedId = typeof obj.id === 'string' && obj.id ? obj.id : 'v4-hybrid';
   requiresBaseModelId =
     typeof obj.requires_base_model_id === 'string' && obj.requires_base_model_id
@@ -131,6 +133,7 @@ export function loadHybridResidualFromData(raw: unknown): boolean {
 /** Clear loaded Hybrid Residual overlay from memory. */
 export function unloadHybridResidual(): void {
   indexedTrees = null;
+  compiledForest = null;
   loadedId = null;
   requiresBaseModelId = null;
   logitEps = 1e-4;
@@ -203,9 +206,13 @@ export function applyHybridResidual(
   }
 
   let residualLogit = 0;
-  const trees = indexedTrees!;
-  for (let i = 0; i < trees.length; i++) {
-    residualLogit += evaluateTreeFast(trees[i], vec);
+  if (compiledForest) {
+    residualLogit = evaluateFlatForest(compiledForest, vec);
+  } else {
+    const trees = indexedTrees!;
+    for (let i = 0; i < trees.length; i++) {
+      residualLogit += evaluateTreeFast(trees[i], vec);
+    }
   }
 
   const finalProbUp = clamp(sigmoid(baseMargin + residualLogit), 0.001, 0.999);

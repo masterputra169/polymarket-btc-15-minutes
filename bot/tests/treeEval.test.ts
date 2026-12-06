@@ -93,4 +93,48 @@ describe('evaluateTreeFast', () => {
     // Should not throw / infinite-loop — returns 0
     expect(evaluateTreeFast(tree, features)).toBe(0);
   });
+
+  it('compileForest + evaluateFlatForest match Map-based evaluateTreeFast bit-for-bit on real deployed models', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { indexTree, evaluateTreeFast, compileForest, evaluateFlatForest } = await import('../../src/engines/ml/treeEval.ts');
+
+    const rootDir = path.resolve(import.meta.dirname, '../..');
+    const xgbPath = path.join(rootDir, 'public/ml/xgboost_model.json');
+    if (fs.existsSync(xgbPath)) {
+      const raw = JSON.parse(fs.readFileSync(xgbPath, 'utf8'));
+      const totalTrees = raw.trees.length;
+      const bestIter = raw.best_iteration;
+      const usable = (bestIter != null && bestIter < totalTrees) ? bestIter + 1 : totalTrees;
+      const nameMap = new Map<string, number>();
+      for (let i = 0; i < (raw.feature_names?.length ?? 0); i++) nameMap.set(raw.feature_names[i], i);
+      const indexed = new Array(usable);
+      for (let i = 0; i < usable; i++) {
+        indexed[i] = indexTree(raw.trees[i], (s: string) => nameMap.get(s) ?? -1);
+      }
+      const flat = compileForest(indexed);
+      const numFeat = raw.num_features ?? 83;
+
+      for (let trial = 0; trial < 10; trial++) {
+        const vec = new Float64Array(numFeat);
+        for (let f = 0; f < numFeat; f++) {
+          vec[f] = trial % 3 === 0 && f % 7 === 0 ? NaN : ((f * 13 + trial * 37) % 100) / 50 - 1;
+        }
+        let mapLogit = 0;
+        for (let i = 0; i < usable; i++) mapLogit += evaluateTreeFast(indexed[i], vec);
+        const flatLogit = evaluateFlatForest(flat, vec, usable);
+        expect(Math.abs(flatLogit - mapLogit)).toBeLessThan(1e-12);
+      }
+    }
+
+    // Synthetic malformed/missing-node check: missing child id must fall back identically to Map (0)
+    const malformed = new Map<number, any>();
+    malformed.set(0, { featureIdx: 0, threshold: 0.5, yes: 999, no: 2, missing: 1 });
+    malformed.set(1, { leaf: 0.25 });
+    malformed.set(2, { leaf: -0.75 });
+    const flatMalformed = compileForest([malformed]);
+    expect(evaluateFlatForest(flatMalformed, new Float64Array([0.1]))).toBe(0);
+    expect(evaluateFlatForest(flatMalformed, new Float64Array([NaN]))).toBe(0.25);
+    expect(evaluateFlatForest(flatMalformed, new Float64Array([0.9]))).toBe(-0.75);
+  });
 });

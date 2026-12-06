@@ -2,6 +2,8 @@
  * Shared mutable module state for ML predictor.
  */
 
+import type { FlatForest } from './treeEval.ts';
+
 // Feature counts — adapts to loaded model (v9=54 base, v9a+=59 base)
 export let BASE_FEATURES = 54;
 export const ENGINEERED_FEATURES = 25;
@@ -9,6 +11,7 @@ export let MAX_FEATURES = BASE_FEATURES + ENGINEERED_FEATURES; // 79 (v9) or 84 
 
 export interface MlStateUpdates {
   processedTrees?: any[] | null;
+  compiledXgbForest?: FlatForest | null;
   numUsableTrees?: number;
   isLoading?: boolean;
   loadError?: unknown;
@@ -35,6 +38,7 @@ export function setBaseFeatureCount(count: number): void {
 
 // Module state
 export let processedTrees: any[] | null = null;
+export let compiledXgbForest: FlatForest | null = null;
 export let numUsableTrees = 0;
 export let isLoading = false;
 export let loadError: unknown = null;
@@ -68,7 +72,13 @@ export function resetHysteresis(): void {
 
 // Setters (needed since `let` exports are read-only from outside)
 export function setState(updates: MlStateUpdates): void {
-  if ('processedTrees' in updates) processedTrees = updates.processedTrees;
+  if ('processedTrees' in updates) {
+    processedTrees = updates.processedTrees;
+    if (!('compiledXgbForest' in updates) && updates.processedTrees == null) {
+      compiledXgbForest = null;
+    }
+  }
+  if ('compiledXgbForest' in updates) compiledXgbForest = updates.compiledXgbForest ?? null;
   if ('numUsableTrees' in updates) numUsableTrees = updates.numUsableTrees;
   if ('isLoading' in updates) isLoading = updates.isLoading;
   if ('loadError' in updates) loadError = updates.loadError;

@@ -13,7 +13,7 @@
 import { ML_CONFIDENCE } from '../config.ts';
 import * as S from './ml/state.ts';
 import { BASE_FEATURES, setBaseFeatureCount, resetHysteresis } from './ml/state.ts';
-import { indexTree, predictXGBoost } from './ml/treeEval.ts';
+import { compileForest, indexTree, predictXGBoost } from './ml/treeEval.ts';
 import { FI, resolveFeatureIdx } from './ml/featureMap.ts';
 import { calibrate, calibrateLogit, parsePlattByPhase, setPlattByPhase } from './ml/calibration.ts';
 import { featureBuf, extractLiveFeaturesInPlace, getDataQualityScore } from './ml/featureExtract.ts';
@@ -150,6 +150,7 @@ export async function loadMLModel(
 
     S.setState({
       processedTrees: trees,
+      compiledXgbForest: compileForest(trees),
       numUsableTrees: usable,
       modelMemoryKB: memKB,
       isLoading: false,
