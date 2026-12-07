@@ -79,6 +79,11 @@ def build_bundle_zip(
         zf.write(input_csv, arcname="training_data.csv")
         count += 1
 
+        meta_sidecar = os.path.splitext(input_csv)[0] + ".meta.json"
+        if os.path.isfile(meta_sidecar):
+            zf.write(meta_sidecar, arcname="training_data.meta.json")
+            count += 1
+
         if panel_csv and os.path.isfile(panel_csv):
             zf.write(panel_csv, arcname="tape_v4_panel.csv")
             count += 1
@@ -146,8 +151,7 @@ cmd = [sys.executable, *{train_flags!r}]
 print("[Colab] Running:", " ".join(cmd), flush=True)
 subprocess.check_call(cmd)
 
-run_hyb = {run_hybrid!r}
-if run_hyb and os.path.isfile("tape_v4_panel.csv") and os.path.isfile("output/norm_browser.json"):
+if os.path.isfile("output/norm_browser.json") and os.path.isfile("output/xgboost_model.json"):
     norm = json.load(open("output/norm_browser.json", encoding="utf-8"))
     if not norm.get("model_id"):
         import hashlib
@@ -156,6 +160,9 @@ if run_hyb and os.path.isfile("tape_v4_panel.csv") and os.path.isfile("output/no
         fp = int(norm.get("feature_pipeline", 2) or 2)
         norm["model_id"] = f"{{datetime.now(UTC).strftime('%Y%m%d')}}-p{{fp}}-{{sha}}"
         json.dump(norm, open("output/norm_browser.json", "w", encoding="utf-8"), indent=2)
+
+run_hyb = {run_hybrid!r}
+if run_hyb and os.path.isfile("tape_v4_panel.csv") and os.path.isfile("output/norm_browser.json"):
     hyb_cmd = [
         sys.executable,
         "exportHybridResidualV4.py",

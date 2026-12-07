@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-07 — Live Google Colab T4 GPU Retrain Run, Staging OOS Audit & `colabRetrain.py` Sidecar Fix
+
+- **Live Secret-Free Colab T4 Execution (`output_colab/`, `~14` min wall-clock vs `~48.5` min local CPU):**
+  - Ran `python backtest/ml_training/colabRetrain.py --gpu T4 --input backtest/ml_training/training_data.csv --output-dir backtest/ml_training/output_colab --tune-trials 60 --lgb-tune-trials 15`: packed `27` allowlisted files (`6.35 MB`, zero secrets), ran XGBoost with `"device": "cuda"` (`1,089` trees, trial `52`, high-conf `77.83%`, ensemble weights `xgb=0.35 / lgb=0.65`, `703` LGB trees, AUC `0.8499`, Brier `0.1587`, Brier skill `+5.56%`), downloaded `1,766.3 KB` zip, and terminated VM cleanly (`200.00 -> 199.74` compute units; **`0.26` units** total; `0` active assignments).
+- **Strict 75d OOS A/B vs Live `20261207-p2-4c3518` (`1,394` mkts `>= 2026-11-22 13:30Z`, Combo B `12m..2m, p<=65c, edge>=8%, conf>=30%, stake=$2`):**
+  - Colab Base (`20261207-p2-8b4f2b`) improved Base-only calibration & PnL (`+$39.88` on `313` tr, `65.18% WR`, PF `1.18`, DSR `0.5049` vs Live Base `+$15.21` / `502` tr / `61.75% WR`), and Colab Base + Hybrid (`254` depth-2 trees, parity `2.84e-07`) edged probability score (`AUC 0.8207`, `Brier 0.1726` vs Live `0.8199` / `0.1729`), **but** tighter calibration halved live Combo B entries (`14` vs `26` tr) and underperformed Live (`71.43%` vs `76.92% WR`, `+$5.43` vs `+$14.39`, PF `1.66` vs `2.17`, MaxDD `$4.10` vs `$2.88`, DSR `0.3156` vs `0.6582`); also `qualityGate` rejected `high_conf_accuracy` (`77.83% < 78.00%`). Kept live `54f` (`20261207-p2-4c3518` + `v4-hybrid-20261207`) untouched on `polyvps` and retained `backtest/ml_training/output_colab/` staged locally.
+- **2 Bugs Fixed in `backtest/ml_training/colabRetrain.py` (+ `tests/test_colab_retrain.py`):**
+  - `build_bundle_zip()` now packs `<csv>.meta.json` (`training_data.meta.json`) when present so remote Colab training preserves `feature_pipeline: 2` instead of falling back to `1`.
+  - `render_remote_script()` now always stamps `model_id` right after `trainXGBoost_v3.py`, even when `--panel` is omitted.
+
 ## 2026-12-07 — Google Colab CLI GPU Retrain (`colabRetrain.py`, `--device cuda`) & `54f` Default Restoration
 
 - **Secret-Free Google Colab CLI Workflow (`backtest/ml_training/colabRetrain.py`, `package.json`, `AGENTS.md`):**
