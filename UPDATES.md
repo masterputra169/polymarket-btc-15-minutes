@@ -6,6 +6,23 @@
 
 ---
 
+## 2026-12-07 — Bot Upgrades from Nautilus L2 Replay + Pre-Deploy L2 Verification
+
+- **4 Applied Production Improvements (from `analysis/2026-12-07/nautilus-backtest.md`):**
+  1. **High-Edge `FOK` Priority (`bot/src/engines/orderRouter.ts` Rule 4c, `config.ts`, `loop.ts`, `tradePipeline.ts`):** Added `ROUTER_FOK_MIN_EDGE` (default `0.08`, `0` disables) so Combo B signals (`netEdge >= 8%`, `mlConf >= limitMlThreshold`, `bestAsk <= maxPrice`) bypass passive `LIMIT` and route directly to `FOK` — preventing missed winning fills from resting `post_only` timeouts (`+$14.27` vs `+$11.88` in Nautilus L2 replay).
+  2. **Multi-Level L2 Expected VWAP Slippage Guard (`src/utils.ts` `topLevels`, `src/data/polymarket.ts`, `bot/src/streams/clobWs.ts`, `bot/src/engines/tradePipeline.ts` `evaluateL2AskSlippage`):** Captures ascending top-5 `topAsks` ladders on both CLOB WS snapshots (cleared cleanly when `price_change` shifts `bestAsk`) and REST book summaries; walks `topAsks` for actual `shares` before FOK execution (dry-run & live) and aborts if expected VWAP slippage exceeds `EXECUTION_MAX_L2_SLIPPAGE` (`0.01` = `1c`) or depth is insufficient, stamping `expectedVwapAsk` and `expectedSlippageCents` telemetry.
+  3. **20% Crypto Maker Rebate Telemetry (`bot/src/engines/settlementMath.ts`, `tradePipeline.ts`, `loop.ts`):** Added `estimatedMakerRebate()` (`0.20 * takerFee`) recorded as `estimatedMakerRebateUsd` on maker entry snapshots while leaving conservative `computeSettlementPnl()` and `breakevenMargin.ts` untouched.
+  4. **Nautilus L2 MBP Pre-Deploy Gate Documented (`AGENTS.md`):** Codified L2 MBP + latency + `queue_position=True` validation (`prediction-market-backtesting`) before model promotion.
+
+## 2026-12-07 — NautilusTrader L2 MBP Backtest Verification (`evan-kolberg/prediction-market-backtesting`)
+
+- **Real L2 Order-Book & Queue-Position Replay (`analysis/2026-12-07/nautilus-backtest.md`):**
+  - Built an external NautilusTrader `1.226.0` runner (`prediction-market-backtesting` in scratch workspace, Rust native crate built cleanly; no third-party repo files added to PolyBTC15) replaying our 1 Hz Market Tape (`s` L2 top-10 snapshots + `x` real `TradeTick` prints + `d` live decision trail) with `BookType.L2_MBP`, `liquidity_consumption=True`, `queue_position=True`, `85 ms` order latency, and `PolymarketFeeModel` (`700 bps` V2 taker curve + `20%` crypto maker rebate) across the `1,394` strict 75d OOS markets (`>= 2026-11-22 13:30Z`, active Combo B model `20261207-p2-4c3518` + `v4-hybrid-20261207`).
+  - **1. Combo B `FOK ($2)`:** `26` trades (`20W / 6L`, **`76.92% WR`**, Margin `+14.99pp`), **`+$14.27`** (`+26.65% ROI`), **PF `2.16`**, **MaxDD `\$2.93`**, fees `+\$1.449`, avg latency slippage `+0.15c`, **DSR `0.7503`** — virtually identical to our simplified Python OOS simulator (`+$14.39`), confirming only `3/26` trades slipped (`+1..2c`) during `85 ms` latency. Generated Bokeh joint-portfolio HTML tearsheet (`1,231.9 KB`).
+  - **2. Combo B `FOK (min 5sh)`:** With Polymarket's live `5.00`-share floor (`\$80.52` outlay, `27` raw fills across `26` trades due to 1 multi-level L2 book walk), avg slippage `+0.19c`, net **`+$19.48` (`+24.20% ROI`, PF `2.00`, MaxDD `\$4.74`)**.
+  - **3. Combo B `OrderRouter v3 + Rule 4b + Passive Maker-Join`:** `24/26` signals routed `FOK` (`1c` typical spread); the `2` resting `LIMIT_POST_ONLY` bids at `best_bid` both timed out/canceled (`0` maker fills) on winning markets, reducing PnL to `+$11.88` (`75.00% WR`, PF `1.96`).
+  - **4. Pre-Upgrade `Live Tape d (entered)` Replay (`37` trades):** `21W / 16L` (`56.76% WR`), **`-$6.22`** (`-8.23% ROI`, PF `0.80`, MaxDD `\$7.91`) net of fees — confirming `+$20.49` PnL / `+20.16pp` WR lift from today's `54f` + `Combo B` upgrade.
+
 ## 2026-12-07 — Live Google Colab T4 GPU Retrain Run, Staging OOS Audit & `colabRetrain.py` Sidecar Fix
 
 - **Live Secret-Free Colab T4 Execution (`output_colab/`, `~14` min wall-clock vs `~48.5` min local CPU):**

@@ -1,5 +1,5 @@
 import { CONFIG } from '../config.ts';
-import { toNumber, depthNearTop } from '../utils.ts';
+import { toNumber, topLevels, depthNearTop } from '../utils.ts';
 
 export interface GammaEvent {
   markets?: unknown;
@@ -49,6 +49,7 @@ export interface OrderBookSummary {
   askLiquidity: number | null;
   bidSize?: number | null;
   askSize?: number | null;
+  topAsks?: Array<[number, number]>;
   error?: boolean;
 }
 
@@ -158,9 +159,10 @@ export function summarizeOrderBook(book: any, depthLevels = 5): OrderBookSummary
   const spread = bestBid !== null && bestAsk !== null ? bestAsk - bestBid : null;
   // Best levels first: the CLOB lists both sides worst-first (see depthNearTop).
   const bidLiquidity = depthNearTop(bids, 'bid', depthLevels);
-  const askLiquidity = depthNearTop(asks, 'ask', depthLevels);
+  const topAsks = topLevels(asks, 'ask', depthLevels);
+  const askLiquidity = topAsks.reduce((acc, [, s]) => acc + s, 0);
 
-  return { bestBid, bestAsk, spread, bidLiquidity, askLiquidity, bidSize, askSize, error: false };
+  return { bestBid, bestAsk, spread, bidLiquidity, askLiquidity, bidSize, askSize, topAsks, error: false };
 }
 
 /**

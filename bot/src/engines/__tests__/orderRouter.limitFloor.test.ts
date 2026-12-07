@@ -97,4 +97,20 @@ describe('orderRouter ROUTER_LIMIT_ML alignment', () => {
     const overpriced = routeOrder({ ...sampleSignal, bestAsk: 0.72, atrPct: 0.25, atrRatio: 1.40 });
     expect(overpriced.route).toBe('LIMIT');
   });
+
+  test('Rule 4c routes high-edge signals (netEdge >= 0.08) under fokMaxPrice to FOK, respects fokMinEdge=0 override', async () => {
+    const { routeOrder } = await loadRouter({ LIMIT_MAX_ELAPSED_MIN: '12', ROUTER_FOK_MIN_EDGE: '0.08' });
+    const highEdge = routeOrder({ ...sampleSignal, mlConf: 0.48, netEdge: 0.09, bestAsk: 0.57 });
+    expect(highEdge.route).toBe('FOK');
+    expect(highEdge.reason).toContain('high_edge9.0%');
+
+    const modEdge = routeOrder({ ...sampleSignal, mlConf: 0.48, netEdge: 0.05, bestAsk: 0.57 });
+    expect(modEdge.route).toBe('LIMIT');
+
+    const cappedAsk = routeOrder({ ...sampleSignal, mlConf: 0.48, netEdge: 0.12, bestAsk: 0.65 });
+    expect(cappedAsk.route).toBe('LIMIT');
+
+    const { routeOrder: disabledRouter } = await loadRouter({ LIMIT_MAX_ELAPSED_MIN: '12', ROUTER_FOK_MIN_EDGE: '0' });
+    expect(disabledRouter({ ...sampleSignal, mlConf: 0.48, netEdge: 0.12, bestAsk: 0.57 }).route).toBe('LIMIT');
+  });
 });

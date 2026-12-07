@@ -7,7 +7,7 @@
  * charged to the taker at match on every fill — so a loss costs the fee too.
  */
 import { describe, test, expect } from 'vitest';
-import { computeSettlementPnl, fillCashNotional, sellFillFee, takerFee } from '../settlementMath.ts';
+import { computeSettlementPnl, estimatedMakerRebate, fillCashNotional, sellFillFee, takerFee } from '../settlementMath.ts';
 
 describe('takerFee', () => {
   test('shares × 0.07 × p × (1 − p), rounded to 0.00001', () => {
@@ -72,5 +72,16 @@ describe('computeSettlementPnl', () => {
     // 5 shares @ 0.54: win = 5 - 2.70 = 2.30 (no 0.07·p·(1-p) fee)
     expect(computeSettlementPnl({ won: true, size: 5, cost: 2.70, price: 0.54, isMaker: true })).toBe(2.3);
     expect(computeSettlementPnl({ won: false, size: 5, cost: 2.70, price: 0.54, isMaker: true })).toBe(-2.7);
+  });
+});
+
+describe('estimatedMakerRebate', () => {
+  test('models 20% crypto rebate share of fee-equivalent and zeroes invalid inputs', () => {
+    // 100 * 0.07 * 0.5 * 0.5 = 1.75 fee-equivalent * 0.20 = 0.35
+    expect(estimatedMakerRebate(100, 0.5)).toBe(0.35);
+    // 100 * 0.07 * 0.6 * 0.4 = 1.68 * 0.20 = 0.336
+    expect(estimatedMakerRebate(100, 0.6)).toBe(0.336);
+    expect(estimatedMakerRebate(0, 0.5)).toBe(0);
+    expect(estimatedMakerRebate(10, null)).toBe(0);
   });
 });

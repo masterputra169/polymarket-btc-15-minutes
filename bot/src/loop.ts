@@ -185,7 +185,7 @@ import {
   getTradeTimestamps,
   setTradeTimestamps,
 } from './trading/positionTracker.ts';
-import { sellFillFee, takerFee } from './engines/settlementMath.ts';
+import { sellFillFee, takerFee, estimatedMakerRebate } from './engines/settlementMath.ts';
 import { closePosition } from './trading/positionManager.ts';
 import { evaluateCutLoss, resetCutLossState, recordSellAttempt, resetCutConfirm, getCutLossStatus } from './trading/cutLoss.ts';
 import { evaluateTakeProfit, resetTakeProfitState } from './trading/takeProfit.ts';
@@ -1262,6 +1262,8 @@ export async function pollOnce() {
               priceToBeat: priceToBeat?.value, marketSlug: fd.marketSlug,
               cost: fd.price * fd.size, size: fd.size,
               confidence: 'LIMIT_PHANTOM', phase: 'market_switch', reason: 'phantom_fill_market_switch',
+              isMaker: true, fillModel: 'maker_join',
+              estimatedMakerRebateUsd: estimatedMakerRebate(fd.size, fd.price),
               timeLeftMin, session: getSessionName(),
             });
             notify('warn',
@@ -2337,6 +2339,11 @@ export async function pollOnce() {
         const spreadForSide = limMlSide === 'UP'
           ? (orderbookUp?.spread ?? null)
           : (orderbookDown?.spread ?? null);
+        const netEdgeForSide = limMlSide === 'UP'
+          ? (edge?.edgeUp ?? null)
+          : limMlSide === 'DOWN'
+            ? (edge?.edgeDown ?? null)
+            : (edge?.bestEdge ?? null);
 
         const routeDecision = routeOrder({
           bestAsk: bestAskForSide,
@@ -2349,6 +2356,7 @@ export async function pollOnce() {
           btcPrice: lastPrice ?? 0,
           atrPct: atr?.atrPct ?? null,
           atrRatio: atr?.atrRatio ?? null,
+          netEdge: netEdgeForSide,
         });
 
         if (routeDecision.route === 'FOK') {
@@ -2537,6 +2545,7 @@ export async function pollOnce() {
                   cost: fd.price * fd.size, size: fd.size,
                   confidence: 'LIMIT_PHANTOM', phase: rec?.phase, reason: 'phantom_fill_upgrade',
                   isMaker: true, fillModel: 'maker_join',
+                  estimatedMakerRebateUsd: estimatedMakerRebate(fd.size, fd.price),
                   timeLeftMin, session: getSessionName(),
                 });
                 const btcLine = formatEntryBtcLine(settlePrice ?? lastPrice, priceToBeat.value);
@@ -2609,6 +2618,7 @@ export async function pollOnce() {
               cost: fd.price * fd.size, size: fd.size,
               confidence: 'LIMIT', phase: rec?.phase, reason: 'limit_order_filled',
               isMaker: true, fillModel: 'maker_join',
+              estimatedMakerRebateUsd: estimatedMakerRebate(fd.size, fd.price),
               timeLeftMin, session: getSessionName(),
             });
             if (updateConditionalApproval && !BOT_CONFIG.dryRun) {
@@ -2650,6 +2660,7 @@ export async function pollOnce() {
               cost: fd.price * fd.size, size: fd.size,
               confidence: 'LIMIT_PARTIAL', phase: rec?.phase, reason: 'limit_order_partial',
               isMaker: true, fillModel: 'maker_join',
+              estimatedMakerRebateUsd: estimatedMakerRebate(fd.size, fd.price),
               timeLeftMin, session: getSessionName(),
             });
             if (updateConditionalApproval && !BOT_CONFIG.dryRun) {
@@ -2737,6 +2748,7 @@ export async function pollOnce() {
                 cost: fd.price * fd.size, size: fd.size,
                 confidence: 'LIMIT_PHANTOM', phase: rec?.phase, reason: `phantom_fill_${cancelReason}`,
                 isMaker: true, fillModel: 'maker_join',
+                estimatedMakerRebateUsd: estimatedMakerRebate(fd.size, fd.price),
                 timeLeftMin, session: getSessionName(),
               });
               if (updateConditionalApproval && !BOT_CONFIG.dryRun) {
@@ -2940,7 +2952,7 @@ export async function pollOnce() {
                 // Audit fix Tier-1 HIGH (2026-05-14): add actualCost.
                 recordTrade({ side: 'UP', tokenId: pmTokenId, conditionId: currentConditionId, price: limitPrice, size: pmLimitShares, marketSlug, orderId: pmOrderId, actualCost: pmLimitCost, isMaker: true });
                 entryRegime = regimeInfo?.regime ?? null;
-                captureEntrySnapshot({ ...pmSignalBlock, side: 'UP', tokenPrice: limitPrice, btcPrice: lastPrice, priceToBeat: priceToBeat.value, marketSlug, cost: pmLimitCost, size: pmLimitShares, confidence: 'PREMARKET', phase: rec?.phase, reason: 'premarket_long_gtd', isMaker: true, fillModel: 'maker_join', timeLeftMin, session: getSessionName() });
+                captureEntrySnapshot({ ...pmSignalBlock, side: 'UP', tokenPrice: limitPrice, btcPrice: lastPrice, priceToBeat: priceToBeat.value, marketSlug, cost: pmLimitCost, size: pmLimitShares, confidence: 'PREMARKET', phase: rec?.phase, reason: 'premarket_long_gtd', isMaker: true, fillModel: 'maker_join', estimatedMakerRebateUsd: estimatedMakerRebate(pmLimitShares, limitPrice), timeLeftMin, session: getSessionName() });
                 onPreMarketEntry(limitPrice, marketSlug);
                 preMarketEnteredThisPoll = true;
                 // ERC-1155 approval for subsequent sells

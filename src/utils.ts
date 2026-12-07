@@ -188,6 +188,23 @@ function toNumber(x: unknown): number | null {
 }
 
 /**
+ * Best `depth` `[price, size]` levels of one side of a CLOB book, sorted best-first
+ * (bids descending, asks ascending). Reused for depth summation and L2 VWAP slippage checks.
+ */
+function topLevels(levels: unknown, side: 'bid' | 'ask', depth = 5): Array<[number, number]> {
+  if (!Array.isArray(levels) || depth <= 0) return [];
+  const parsed: Array<[number, number]> = [];
+  for (const lvl of levels as Array<{ price?: unknown; size?: unknown }>) {
+    const p = toNumber(lvl?.price);
+    const s = toNumber(lvl?.size);
+    if (p === null || s === null || s <= 0) continue;
+    parsed.push([p, s]);
+  }
+  parsed.sort((a, b) => (side === 'bid' ? b[0] - a[0] : a[0] - b[0]));
+  return parsed.slice(0, depth);
+}
+
+/**
  * Shares resting on the best `depth` levels of one side of a CLOB book.
  *
  * Polymarket sends both sides worst-first (bids ascending, asks descending),
@@ -197,21 +214,12 @@ function toNumber(x: unknown): number | null {
  * rejected. Levels are ordered best-first here, whatever order they arrive in.
  */
 function depthNearTop(levels: unknown, side: 'bid' | 'ask', depth = 5): number {
-  if (!Array.isArray(levels) || depth <= 0) return 0;
-  const parsed: Array<[number, number]> = [];
-  for (const lvl of levels as Array<{ price?: unknown; size?: unknown }>) {
-    const p = toNumber(lvl?.price);
-    const s = toNumber(lvl?.size);
-    if (p === null || s === null || s <= 0) continue;
-    parsed.push([p, s]);
-  }
-  parsed.sort((a, b) => (side === 'bid' ? b[0] - a[0] : a[0] - b[0]));
   let liq = 0;
-  for (let i = 0; i < Math.min(depth, parsed.length); i++) liq += parsed[i][1];
+  for (const [, size] of topLevels(levels, side, depth)) liq += size;
   return liq;
 }
 
-export { toNumber, depthNearTop };
+export { toNumber, topLevels, depthNearTop };
 
 /**
  * ═══ Parse "Price to Beat" from Polymarket market data ═══

@@ -13,7 +13,7 @@
 
 import { WebSocket } from 'ws';
 import { CONFIG } from '../config.ts';
-import { toNumber, depthNearTop } from '../../../src/utils.ts';
+import { toNumber, topLevels, depthNearTop } from '../../../src/utils.ts';
 import { createLogger } from '../logger.ts';
 
 const log = createLogger('ClobWS');
@@ -82,8 +82,8 @@ let _downPrice = null;
 let _connected = false;
 let _lastUpdate = 0;
 const _orderbook = {
-  up: { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0 },
-  down: { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0 },
+  up: { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0, topAsks: [] as Array<[number, number]> },
+  down: { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0, topAsks: [] as Array<[number, number]> },
 };
 
 // Recent trade prints, followed tokens only. Record-only feed for order-flow features.
@@ -93,7 +93,12 @@ const _recentTrades: Array<{ t: number; seq: number; token: 'up' | 'down'; side:
 
 export function getUpPrice() { return _upPrice; }
 export function getDownPrice() { return _downPrice; }
-export function getOrderbook() { return { up: { ..._orderbook.up }, down: { ..._orderbook.down } }; }
+export function getOrderbook() {
+  return {
+    up: { ..._orderbook.up, topAsks: _orderbook.up.topAsks.slice() },
+    down: { ..._orderbook.down, topAsks: _orderbook.down.topAsks.slice() },
+  };
+}
 export function getRecentTrades() { return _recentTrades.slice(); }
 export function getTokenIds() { return { ...tokenIds }; }
 export function getLastUpdate() { return _lastUpdate; }
@@ -181,14 +186,16 @@ function handleBookEvent(data) {
   const bestAsk = askLevel?.price ?? null;
   const spread = bestBid !== null && bestAsk !== null && bestAsk >= bestBid ? bestAsk - bestBid : null;
   // Best levels first: the market channel lists both sides worst-first (see depthNearTop).
+  const topAsks = bestAsk !== null ? topLevels(validAsks, 'ask', 5) : [];
   const bookData = {
     bestBid,
     bestAsk,
     spread,
     bidLiquidity: bestBid !== null ? depthNearTop(validBids, 'bid') : 0,
-    askLiquidity: bestAsk !== null ? depthNearTop(validAsks, 'ask') : 0,
+    askLiquidity: bestAsk !== null ? topAsks.reduce((acc, [, s]) => acc + s, 0) : 0,
     bidSize: bidLevel?.size ?? 0,
     askSize: askLevel?.size ?? 0,
+    topAsks,
   };
   const nextPx = (bestBid !== null && bestAsk !== null) ? (bestBid + bestAsk) / 2 : (bestBid ?? bestAsk);
 
@@ -231,6 +238,10 @@ function handlePriceChange(data) {
     if (bestAsk === null) {
       book.askLiquidity = 0;
       book.askSize = 0;
+      book.topAsks = [];
+    } else if (book.topAsks.length > 0 && Math.abs(bestAsk - book.topAsks[0][0]) > 1e-6) {
+      // Top-of-book shifted on price_change; clear stale multi-level ladder until next book event.
+      book.topAsks = [];
     }
     const nextPx = (bestBid !== null && bestAsk !== null) ? (bestBid + bestAsk) / 2 : (bestBid ?? bestAsk);
     if (nextPx !== null) {
@@ -385,8 +396,8 @@ function invalidateOrderbook() {
   // Only use orderbook data once fresh data arrives after reconnection.
   _upPrice = null;
   _downPrice = null;
-  _orderbook.up = { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0 };
-  _orderbook.down = { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0 };
+  _orderbook.up = { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0, topAsks: [] };
+  _orderbook.down = { bestBid: null, bestAsk: null, spread: null, bidLiquidity: 0, askLiquidity: 0, bidSize: 0, askSize: 0, topAsks: [] };
   _recentTrades.length = 0;
   _lastUpdate = 0;
   lastBookQuoteMs = 0;

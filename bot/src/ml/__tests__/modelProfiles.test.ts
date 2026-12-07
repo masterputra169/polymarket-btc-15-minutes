@@ -124,6 +124,7 @@ describe('modelProfiles', () => {
         orderRouter: {
           enabled: true,
           fokMlThreshold: 0.72,
+          fokMinEdge: 0.08,
           limitMlThreshold: 0.60,
           fokMaxPrice: 0.74,
           fokMaxPriceTrending: 0.68,

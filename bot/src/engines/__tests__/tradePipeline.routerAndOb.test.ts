@@ -43,7 +43,7 @@ vi.mock('../../config.ts', () => ({
   },
 }));
 
-import { executeDirectionalTrade } from '../tradePipeline.ts';
+import { executeDirectionalTrade, evaluateL2AskSlippage } from '../tradePipeline.ts';
 
 const SLUG = 'btc-updown-15m-1794712500';
 
@@ -124,5 +124,54 @@ describe('tradePipeline router ML floor & OB imbalance wiring', () => {
       mlConfidence: 0.48,
       orderbookImbalance: -0.44,
     }));
+    const snap = deps.captureEntrySnapshot.mock.calls[0][0];
+    expect(snap.estimatedMakerRebateUsd).toBeGreaterThan(0);
+  });
+
+  test('evaluateL2AskSlippage walks topAsks, passes deep books and blocks thin or multi-level >1c slippage', () => {
+    const passCheck = evaluateL2AskSlippage({
+      topAsks: [[0.58, 10], [0.59, 20]],
+      shares: 12,
+      maxSlippage: 0.01,
+      modelProb: 0.70,
+      minNetEdge: 0.05,
+    });
+    expect(passCheck.ok).toBe(true);
+    expect(passCheck.vwapAsk).toBeCloseTo((10 * 0.58 + 2 * 0.59) / 12, 6);
+    expect(passCheck.expectedSlippage).toBeLessThan(0.01);
+
+    const slipFail = evaluateL2AskSlippage({
+      topAsks: [[0.58, 2], [0.61, 20]],
+      shares: 10,
+      maxSlippage: 0.01,
+    });
+    expect(slipFail.ok).toBe(false);
+    expect(slipFail.reason).toBe('l2_slippage_exceeds_cap');
+
+    const thinFail = evaluateL2AskSlippage({
+      topAsks: [[0.58, 2], [0.59, 1]],
+      shares: 5,
+      maxSlippage: 0.01,
+    });
+    expect(thinFail.ok).toBe(false);
+    expect(thinFail.reason).toBe('insufficient_l2_depth');
+  });
+
+  test('dry-run FOK aborts when topAsks VWAP slippage exceeds 1c cap', async () => {
+    const deps = makeDeps();
+    const ok = await executeDirectionalTrade(signal({
+      orderbookUp: {
+        bestBid: 0.59,
+        bestAsk: 0.60,
+        spread: 0.01,
+        askLiquidity: 20,
+        // 1 share at 0.60, rest at 0.64 -> VWAP for ~3.33 shares = 0.628 (+2.8c > 1c)
+        topAsks: [[0.60, 1], [0.64, 19]],
+      },
+      mlResult: { available: true, mlConfidence: 0.90, mlProbUp: 0.95, mlSide: 'UP' },
+      timeLeftMin: 1.0, // FOK past limit window
+    }), deps);
+    expect(ok).toBe(false);
+    expect(deps.captureEntrySnapshot).not.toHaveBeenCalled();
   });
 });

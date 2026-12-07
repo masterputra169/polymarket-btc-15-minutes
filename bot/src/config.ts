@@ -231,8 +231,9 @@ const BOT_CONFIG = {
     postOnly: process.env.LIMIT_POST_ONLY !== 'false',
   },
 
-  // Pre-execution 2c runaway ask haircut (emoubarak) & edge-death tripwire
+  // Pre-execution 2c runaway ask haircut (emoubarak), L2 book-walk slippage guard, & edge-death tripwire
   maxRunawaySlippage: envNum(process.env.EXECUTION_MAX_RUNAWAY, 0.02, 0, 0.15),
+  maxExpectedL2Slippage: envNum(process.env.EXECUTION_MAX_L2_SLIPPAGE, 0.01, 0, 0.10),
   tripwire: {
     pauseOnBreach: process.env.EVAL_TRIPWIRE_PAUSE === 'true',
     minTrades: envInt(process.env.EVAL_TRIPWIRE_MIN_TRADES, 100, 30, 500),
@@ -242,6 +243,7 @@ const BOT_CONFIG = {
   orderRouter: {
     enabled:               process.env.ORDER_ROUTER_ENABLED !== 'false',
     fokMlThreshold:        envNum(process.env.ROUTER_FOK_ML, 0.88, 0.70, 0.95),          // v3: 0.80→0.88 — LIMIT 81% WR >> FOK 71%, reserve FOK for very-high ML only
+    fokMinEdge:            envNum(process.env.ROUTER_FOK_MIN_EDGE, 0.08, 0, 1),          // Nautilus L2: >=8% net edge takes FOK directly (0 disables)
     limitMlThreshold:      envNum(process.env.ROUTER_LIMIT_ML, 0.45, 0.20, 0.85),        // align LIMIT floor with filter / Hybrid calibrated confidence so signals route to LIMIT/maker_join instead of WAIT
     fokMaxPrice:           envNum(process.env.ROUTER_FOK_MAX_PRICE, 0.58, 0.50, 0.75),   // v3: 0.62→0.58 — tighter FOK price cap, push more to LIMIT
     fokMaxPriceTrending:   envNum(process.env.ROUTER_FOK_MAX_PRICE_TREND, 0.68, 0.60, 0.85),  // v3: 0.75→0.68 — even trending should prefer LIMIT unless very cheap

@@ -32,6 +32,8 @@ function usable(price: number | null | undefined): price is number {
   return Number.isFinite(price) && (price as number) > 0 && (price as number) < 1;
 }
 
+export const CRYPTO_MAKER_REBATE_SHARE = 0.20;
+
 /**
  * Taker fee on a fill of `shares` at `price`, in dollars, rounded to 0.00001:
  * shares × 0.07 × p × (1 − p) (CLOB V2 `crypto_fees_v2`). Charged at match on
@@ -41,6 +43,16 @@ export function takerFee(shares: number, price: number | null | undefined): numb
   if (!Number.isFinite(shares) || shares <= 0) return 0;
   if (!usable(price)) return roundFee(shares * FALLBACK_FEE_PER_SHARE);
   return roundFee(shares * polyTakerFeePerShare(price));
+}
+
+/**
+ * Estimated Polymarket crypto maker rebate credit (telemetry-only): 20% of the
+ * equivalent V2 taker fee on a passive maker fill (`docs.polymarket.com/market-makers/maker-rebates`).
+ * Never alters `computeSettlementPnl()` or breakeven math so reporting remains conservative.
+ */
+export function estimatedMakerRebate(shares: number, price: number | null | undefined): number {
+  if (!Number.isFinite(shares) || shares <= 0 || !usable(price)) return 0;
+  return roundFee(takerFee(shares, price) * CRYPTO_MAKER_REBATE_SHARE);
 }
 
 /**

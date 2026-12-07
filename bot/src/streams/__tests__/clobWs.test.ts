@@ -481,6 +481,14 @@ describe('orderbook liquidity', () => {
     expect(ob.bestAsk).toBe(0.58);
     expect(ob.bidLiquidity).toBe(15);  // 5+4+3+2+1, not 15,000 at 1-5c
     expect(ob.askLiquidity).toBe(150); // 50+40+30+20+10, not 15,000 at 95-99c
+    expect(ob.topAsks).toEqual([[0.58, 10], [0.59, 20], [0.60, 30], [0.61, 40], [0.62, 50]]);
+
+    // price_change moving bestAsk clears stale topAsks ladder
+    sock.deliver({
+      event_type: 'price_change',
+      price_changes: [{ asset_id: UP, best_bid: '0.57', best_ask: '0.59' }],
+    });
+    expect(clob.getOrderbook().up.topAsks).toEqual([]);
   });
 
   test('one-sided extreme 99c/1c books stay bookValid and update live prices instead of falling back stale', () => {

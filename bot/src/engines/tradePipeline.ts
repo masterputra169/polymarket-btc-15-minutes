@@ -8,7 +8,7 @@
 import { execSync } from 'child_process';
 import { createLogger } from '../logger.ts';
 import { getSessionName } from '../../../src/utils.ts';
-import { EXECUTION } from '../../../src/config.ts';
+import { EXECUTION, polyTakerFeePerShare } from '../../../src/config.ts';
 import { BOT_CONFIG } from '../config.ts';
 import { notify } from '../monitoring/notifier.ts';
 import { SIGNAL_CONFIRM_POLLS } from './signalStability.ts';
@@ -44,6 +44,7 @@ import {
   feeAdjustedEdge,
 } from './makerFillGate.ts';
 import { routeOrder } from './orderRouter.ts';
+import { estimatedMakerRebate } from './settlementMath.ts';
 import { getEffectiveLimitOrderConfig, getEffectiveMaxBetAmountUsd } from '../ml/modelProfiles.ts';
 import { isClobOutageActive } from '../trading/clobOutageLatch.ts';
 import { isFillSizeWithinClip } from '../trading/fillTracker.ts';
@@ -76,6 +77,90 @@ function isAskRunaway(
     liveAsk,
     maxAllowed: maxRunaway,
   };
+}
+
+export interface L2SlippageCheck {
+  ok: boolean;
+  vwapAsk: number | null;
+  bestAsk: number | null;
+  expectedSlippage: number;
+  netEdgeAtVwap: number | null;
+  reason: 'ok' | 'no_ladder' | 'insufficient_l2_depth' | 'l2_slippage_exceeds_cap' | 'edge_eroded_at_vwap';
+}
+
+/**
+ * Walk ascending L2 asks for `shares` to bound multi-level slippage and ensure
+ * net edge survives actual fill VWAP (ported from NautilusTrader L2 MBP replay).
+ */
+export function evaluateL2AskSlippage({
+  topAsks,
+  shares,
+  maxSlippage = 0.01,
+  modelProb = null,
+  minNetEdge = null,
+}: {
+  topAsks?: Array<[number, number]> | null;
+  shares: number;
+  maxSlippage?: number;
+  modelProb?: number | null;
+  minNetEdge?: number | null;
+}): L2SlippageCheck {
+  if (!Array.isArray(topAsks) || topAsks.length === 0 || !Number.isFinite(shares) || shares <= 0) {
+    return { ok: true, vwapAsk: null, bestAsk: null, expectedSlippage: 0, netEdgeAtVwap: null, reason: 'no_ladder' };
+  }
+  const bestAsk = topAsks[0][0];
+  let rem = shares;
+  let notional = 0;
+  for (const [px, sz] of topAsks) {
+    if (!Number.isFinite(px) || !Number.isFinite(sz) || px <= 0 || sz <= 0) continue;
+    const take = Math.min(rem, sz);
+    notional += take * px;
+    rem -= take;
+    if (rem <= 1e-9) break;
+  }
+  if (rem > 1e-6) {
+    return {
+      ok: false,
+      vwapAsk: null,
+      bestAsk,
+      expectedSlippage: Infinity,
+      netEdgeAtVwap: null,
+      reason: 'insufficient_l2_depth',
+    };
+  }
+  const vwapAsk = notional / shares;
+  const expectedSlippage = Math.max(0, vwapAsk - bestAsk);
+  const cap = Number.isFinite(maxSlippage) && maxSlippage > 0 ? maxSlippage : Infinity;
+  if (expectedSlippage > cap + 1e-9) {
+    return {
+      ok: false,
+      vwapAsk,
+      bestAsk,
+      expectedSlippage,
+      netEdgeAtVwap: modelProb != null && Number.isFinite(modelProb) ? modelProb - vwapAsk - polyTakerFeePerShare(vwapAsk) : null,
+      reason: 'l2_slippage_exceeds_cap',
+    };
+  }
+  const netEdgeAtVwap =
+    modelProb != null && Number.isFinite(modelProb)
+      ? modelProb - vwapAsk - polyTakerFeePerShare(vwapAsk)
+      : null;
+  if (
+    netEdgeAtVwap != null &&
+    minNetEdge != null &&
+    Number.isFinite(minNetEdge) &&
+    netEdgeAtVwap < minNetEdge
+  ) {
+    return {
+      ok: false,
+      vwapAsk,
+      bestAsk,
+      expectedSlippage,
+      netEdgeAtVwap,
+      reason: 'edge_eroded_at_vwap',
+    };
+  }
+  return { ok: true, vwapAsk, bestAsk, expectedSlippage, netEdgeAtVwap, reason: 'ok' };
 }
 
 const log = createLogger('TradePipeline');
@@ -222,6 +307,7 @@ function commitDryRunFill(ctx: DryRunCommitContext): true {
   entryData.slippagePct = drySlippagePct;
   entryData.fillModel = fillModel;
   entryData.isMaker = isMakerFill;
+  entryData.estimatedMakerRebateUsd = isMakerFill ? estimatedMakerRebate(shares, dryFillPrice) : 0;
   entryData.avgSlippage = getAvgSlippage();
   deps.captureEntrySnapshot(entryData);
   try {
@@ -1218,6 +1304,7 @@ export async function executeDirectionalTrade({
         btcPrice: lastPrice ?? 0,
         atrPct: atr?.atrPct ?? null,
         atrRatio: atr?.atrRatio ?? null,
+        netEdge: edge?.bestEdge ?? null,
       })
       : { route: 'FOK', reason: 'maker_sim_off' };
     const makerSimOn = liveRoute.route === 'LIMIT';
@@ -1367,6 +1454,24 @@ export async function executeDirectionalTrade({
         deps.setPendingCost(0);
         return false;
       }
+      const l2Check = evaluateL2AskSlippage({
+        topAsks: betBook?.topAsks,
+        shares,
+        maxSlippage: (BOT_CONFIG as { maxExpectedL2Slippage?: number })?.maxExpectedL2Slippage ?? 0.01,
+        modelProb: betEnsembleProb,
+        minNetEdge: null,
+      });
+      entryData.expectedVwapAsk = l2Check.vwapAsk;
+      entryData.expectedSlippageCents = l2Check.vwapAsk != null ? Math.round(l2Check.expectedSlippage * 10000) / 100 : null;
+      if (!l2Check.ok) {
+        log.info(
+          `[DRY RUN] FOK aborted (L2 ${l2Check.reason}): ${shares} ${betSide} shares, ` +
+          `best=$${Number(l2Check.bestAsk ?? betMarketPrice).toFixed(3)}, ` +
+          `vwap=${l2Check.vwapAsk != null ? `$${l2Check.vwapAsk.toFixed(3)}` : 'thin'} (+${(l2Check.expectedSlippage * 100).toFixed(2)}c)`
+        );
+        deps.setPendingCost(0);
+        return false;
+      }
     }
 
     return commitDryRunFill({
@@ -1410,6 +1515,24 @@ export async function executeDirectionalTrade({
   const liveAskEmpty = sideBook?.bestAsk === null || sideBook?.askLiquidity === 0;
   if (liveAskEmpty) {
     log.info(`[Execution] Live FOK aborted: ${betSide} ask side empty (no sellers resting on book)`);
+    deps.setPendingCost(0);
+    return false;
+  }
+  const liveL2Check = evaluateL2AskSlippage({
+    topAsks: sideBook?.topAsks,
+    shares,
+    maxSlippage: (BOT_CONFIG as { maxExpectedL2Slippage?: number })?.maxExpectedL2Slippage ?? 0.01,
+    modelProb: betEnsembleProb,
+    minNetEdge: null,
+  });
+  entryData.expectedVwapAsk = liveL2Check.vwapAsk;
+  entryData.expectedSlippageCents = liveL2Check.vwapAsk != null ? Math.round(liveL2Check.expectedSlippage * 10000) / 100 : null;
+  if (!liveL2Check.ok) {
+    log.info(
+      `[Execution] Live FOK aborted (L2 ${liveL2Check.reason}): ${shares} ${betSide} shares, ` +
+      `best=$${Number(liveL2Check.bestAsk ?? betMarketPrice).toFixed(3)}, ` +
+      `vwap=${liveL2Check.vwapAsk != null ? `$${liveL2Check.vwapAsk.toFixed(3)}` : 'thin'} (+${(liveL2Check.expectedSlippage * 100).toFixed(2)}c)`
+    );
     deps.setPendingCost(0);
     return false;
   }

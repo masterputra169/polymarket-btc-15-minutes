@@ -24,7 +24,7 @@ const log = createLogger('OrderRouter');
  *     Strong momentum+ML≥80% → FOK (Rule 3) — price moving away, high ML only
  *     Default                → LIMIT (Rule 7) — preferred route
  */
-export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regime, spread, btcPrice, atrPct = null, atrRatio = null }: {
+export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regime, spread, btcPrice, atrPct = null, atrRatio = null, netEdge = null }: {
   bestAsk: number | null;
   mlConf: number | null;
   elapsedMin: number;
@@ -35,6 +35,7 @@ export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regim
   btcPrice: number;
   atrPct?: number | null;
   atrRatio?: number | null;
+  netEdge?: number | null;
 }) {
   const cfg = getEffectiveOrderRouterConfig();
   const limCfg = getEffectiveLimitOrderConfig();
@@ -113,6 +114,25 @@ export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regim
     if (atrRatio != null && Number.isFinite(atrRatio) && atrRatio >= 1.25) {
       return { route: 'FOK', reason: `vol_expand_${atrRatio.toFixed(2)}x+ml${(mlConf * 100) | 0}%` };
     }
+  }
+
+  // Rule 4c: High net edge (Combo B >= 8%) + acceptable ask → FOK immediately (Nautilus L2 replay:
+  // resting post_only LIMIT on >=8% edge signals missed winning fills and cut PnL).
+  const fokMinEdge = (cfg as { fokMinEdge?: number | null }).fokMinEdge;
+  if (
+    fokMinEdge != null &&
+    Number.isFinite(fokMinEdge) &&
+    fokMinEdge > 0 &&
+    netEdge != null &&
+    Number.isFinite(netEdge) &&
+    netEdge >= fokMinEdge &&
+    mlConf >= limitMlMin &&
+    bestAsk <= maxPrice
+  ) {
+    return {
+      route: 'FOK',
+      reason: `high_edge${(netEdge * 100).toFixed(1)}%≥${(fokMinEdge * 100).toFixed(0)}%+ask${(bestAsk * 100) | 0}¢`,
+    };
   }
 
   // Rule 5: Wide spread + moderate ML + in window → LIMIT (real discount potential)
