@@ -88,15 +88,17 @@ describe('hybridResidual overlay module', () => {
     expect(applyHybridResidual(0.62, SAMPLE_INPUTS, '20261116-p2-ef8dfd').active).toBe(false);
   });
 
-  test('loads exported public/ml/hybrid_residual_v4.json and applies cleanly on top of live 395d v2 model', () => {
+  test('loads exported public/ml/hybrid_residual_v4.json and applies cleanly on top of live v2 model', () => {
     const root = resolve(__dirname, '..', '..', '..', '..');
+    const normJson = JSON.parse(readFileSync(resolve(root, 'public', 'ml', 'norm_browser.json'), 'utf-8'));
     const rawJson = JSON.parse(readFileSync(resolve(root, 'public', 'ml', 'hybrid_residual_v4.json'), 'utf-8'));
-    expect(rawJson.requires_base_model_id).toBe('20261116-p2-ef8dfd');
+    expect(normJson.model_id).toMatch(/^\d{8}-p2-[a-f0-9]{6}$/);
+    expect(rawJson.requires_base_model_id).toBe(normJson.model_id);
     expect(rawJson.metrics?.max_inference_diff).toBeLessThan(1e-5);
 
     unloadMLModel();
     expect(loadMLModelFromDisk(true)).toBe(true);
-    expect(getModelId()).toBe('20261116-p2-ef8dfd');
+    expect(getModelId()).toBe(normJson.model_id);
 
     const info = getHybridResidualInfo(getModelId());
     expect(info.loaded).toBe(true);

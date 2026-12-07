@@ -123,7 +123,7 @@ describe('parseUpdatesMd & buildStudySite', () => {
         const stage2Json = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'stage2.json'), 'utf8'));
         expect(stage2Json.available).toBe(true);
         expect(stage2Json.coverage?.dateRange?.totalDays).toBeGreaterThanOrEqual(54);
-        expect(stage2Json.liveHybridArtifact?.id).toBe('v4-hybrid-20261116');
+        expect(stage2Json.liveHybridArtifact?.id).toMatch(/^v4-hybrid-\d{8}$/);
 
         const siteJson = fs.readFileSync(path.join(tmpOut, 'data', 'site.json'), 'utf8');
         expect(siteJson).not.toContain('0xdeadbeef');
