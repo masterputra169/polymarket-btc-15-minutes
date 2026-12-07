@@ -21,6 +21,7 @@
     "report:dryrun:all": "node bot/scripts/dryRunReport.mts --all",
     "ml:retrain": "node --env-file=./bot/.env bot/src/autoRetrain.ts --force",
     "ml:retrain:dry": "node --env-file=./bot/.env bot/src/autoRetrain.ts --force --dry-run",
+    "ml:colab": "python backtest/ml_training/colabRetrain.py",
     "typecheck": "npm run typecheck:frontend && npm run typecheck:bot && npm run typecheck:bot:core && npm run typecheck:scripts",
     "typecheck:frontend": "tsc -p tsconfig.frontend.json",
     "typecheck:bot": "tsc -p tsconfig.bot.json",

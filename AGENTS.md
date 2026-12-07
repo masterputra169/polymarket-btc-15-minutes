@@ -40,6 +40,7 @@ npm run test:ml       # pytest suite for the training modules
 npm run test:ml:cov   # same, with coverage (mltrain must stay >=90% — CI fails under it)
 pip install -r backtest/ml_training/requirements-dev.txt   # pytest + pytest-cov
 npm run ml:retrain:dry                # retrain without deploying; ml:retrain deploys if all gates pass
+npm run ml:colab -- --gpu T4          # secret-free Colab CLI GPU retrain (requires `colab` OAuth2 login)
 npm run tape:pull                     # download the market tape from the bucket + per-day coverage (--stats-only, --since)
 
 # Fresh-price historical backtest (backtest/ml_training/, 2026-09-25)

@@ -22,6 +22,7 @@ import pandas as pd
 import xgboost as xgb
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
+from mltrain.configs import resolve_xgb_device
 from mltrain.metrics import calibration_summary
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,7 +133,14 @@ def main() -> None:
         "--norm",
         default=os.path.join(ROOT, "public", "ml", "norm_browser.json"),
     )
+    ap.add_argument(
+        "--device",
+        choices=("cpu", "cuda", "auto"),
+        default="cpu",
+        help="XGBoost device (cpu, cuda, or auto). Default: cpu.",
+    )
     args = ap.parse_args()
+    xgb_device = resolve_xgb_device(args.device)
 
     with open(args.norm, encoding="utf-8") as fh:
         norm = json.load(fh)
@@ -178,6 +186,7 @@ def main() -> None:
         "objective": "binary:logistic",
         "eval_metric": "logloss",
         "tree_method": "hist",
+        **({"device": xgb_device} if xgb_device != "cpu" else {}),
         "max_depth": 2,
         "learning_rate": 0.015,
         "min_child_weight": 350,

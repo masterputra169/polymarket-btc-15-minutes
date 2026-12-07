@@ -119,10 +119,19 @@ parser.add_argument(
     "validation rows whose feature lookbacks overlap the training window are "
     "excluded (ML4T embargo). 16 rows = 4h of 15-min markets. 0 disables.",
 )
+parser.add_argument(
+    "--device",
+    choices=("cpu", "cuda", "auto"),
+    default="cpu",
+    help="XGBoost device (cpu, cuda, or auto for Colab GPU). Default: cpu.",
+)
 # Legacy flags kept for compatibility
 parser.add_argument("--epochs", type=int, default=0)
 args = parser.parse_args()
 
+from mltrain.configs import resolve_xgb_device
+
+XGB_DEVICE = resolve_xgb_device(args.device)
 CV_EMBARGO = max(0, args.cv_embargo)
 
 os.makedirs(args.output_dir, exist_ok=True)
@@ -157,6 +166,7 @@ print(f"""
   Exclude:   {len(exclude_feature_names)} features {'(' + ', '.join(exclude_feature_names[:5]) + ('...' if len(exclude_feature_names) > 5 else '') + ')' if exclude_feature_names else 'none'}
   Recency:   {'Yes (half-life=' + str(args.recency_halflife) + 'd)' if args.recency else 'No'}
   Sess-wt:   {'Yes (US x1.5, Overlap x1.3, Asia x0.8)' if args.session_weight else 'No'}
+  Device:    {XGB_DEVICE}
 ==================================================
 """)
 
@@ -299,6 +309,7 @@ def walk_forward_cv(
         embargo=CV_EMBARGO,
         num_boost_round=NUM_BOOST_ROUND,
         early_stopping=EARLY_STOPPING,
+        device=XGB_DEVICE,
     )
 
 
@@ -341,6 +352,7 @@ final_params = {
     "scale_pos_weight": spw,
     "seed": args.seed,
     "tree_method": "hist",
+    **({"device": XGB_DEVICE} if XGB_DEVICE != "cpu" else {}),
     **best_cfg,
 }
 

@@ -157,3 +157,23 @@ def seed_configs() -> Mapping[str, Mapping[str, float]]:
     it, so the winner of a tied grid search is the earlier letter.
     """
     return _SEED_CONFIGS
+
+
+def resolve_xgb_device(requested: str = "cpu") -> str:
+    """Resolve XGBoost device (`cpu`, `cuda`, or `auto` -> `cuda` if usable else `cpu`)."""
+    mode = str(requested or "cpu").strip().lower()
+    if mode not in ("cpu", "cuda", "auto"):
+        raise ValueError(f"Unsupported --device '{requested}' (expected cpu, cuda, or auto)")
+    if mode != "auto":
+        return mode
+    try:
+        import numpy as np
+        import xgboost as xgb
+
+        if not xgb.build_info().get("USE_CUDA", False):
+            return "cpu"
+        dm = xgb.DMatrix(np.zeros((4, 2), dtype=np.float32), label=[0, 1, 0, 1])
+        xgb.train({"tree_method": "hist", "device": "cuda"}, dm, num_boost_round=1)
+        return "cuda"
+    except Exception:
+        return "cpu"

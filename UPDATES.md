@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-07 — Google Colab CLI GPU Retrain (`colabRetrain.py`, `--device cuda`) & `54f` Default Restoration
+
+- **Secret-Free Google Colab CLI Workflow (`backtest/ml_training/colabRetrain.py`, `package.json`, `AGENTS.md`):**
+  - Installed `google-colab-cli 0.8.1` via `uv` and added `npm run ml:colab` (`colabRetrain.py`), which packs ONLY allowlisted Python trainer scripts (`mltrain/`, `trainXGBoost_v3.py`, `exportHybridResidualV4.py`, `trainStage2PipelineV4.py`) and selected CSVs into a temporary zip (never reading/uploading `.env`, keys, or `bot/data/`), provisions a Colab GPU session (`--gpu T4|L4|A100`), executes with `--timeout 0 --device auto`, downloads trained outputs into `--output-dir`, and terminates the VM in `finally` (`--dry-run` verified `27` allowlisted files / `6.35 MB`).
+- **XGBoost `--device` GPU/Auto Support (`mltrain/configs.py`, `mltrain/cv.py`, `trainXGBoost_v3.py`, `exportHybridResidualV4.py`, `trainStage2PipelineV4.py`, `tests/test_configs.py`):**
+  - Added `resolve_xgb_device('cpu' | 'cuda' | 'auto')` (default `cpu`) and `--device` across CV folds, pruning retrain, final XGB fit, Stage-2 study, and Hybrid v4 export while keeping `cpu` params bit-identical.
+- **Keep `54f` Live After `54f` vs `58f Quant` Staging A/B Test (`autoRetrain.ts`, `runTraining.sh`):**
+  - Tested `58f Quant` (`20261207-p2-97d1bc` + `265`-tree Hybrid, parity `3.21e-07`, all 4 `QUANT_FI` features survived) vs live `54f` (`20261207-p2-4c3518` + `v4-hybrid-20261207`) on `1,394` strict 75d OOS markets (`2026-11-22 .. 2026-12-07`): `58f` edged global Brier (`0.1727` vs `0.1729`), **but** hugged CLOB mid closer (`50–65c p99 conf 37.8%` vs `41.6%`), cutting entries >50% (`12` vs `26` tr) and OOS PnL (`+$5.75` vs `+$14.39`, WR `75.00%` vs `76.92%`, PF `1.93` vs `2.17`, DSR `0.4043` vs `0.6840`). Kept `54f` live and restored `--quant-features` to opt-in (`RETRAIN_QUANT_FEATURES === 'true'`).
+- **Verification:** `colabRetrain.py --dry-run` **PASS**, `black --check` + `ruff check` **PASS**, `pytest` **`440 passed` (`97.76%` `mltrain` cov)**, `npm run typecheck` **PASS**.
+
 ## 2026-12-07 — Adaptive Volatility Routing, Tighter Toxicity, Meta-Labeler v2 & 15–45s Alpha Study
 
 - **1. Adaptive Volatility Routing & Tighter `Cancel-on-Toxicity` (`orderRouter.ts`, `makerFillGate.ts`, `tradePipeline.ts`, `loop.ts`):**

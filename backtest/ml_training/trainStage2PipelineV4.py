@@ -36,6 +36,7 @@ import pandas as pd
 import xgboost as xgb
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
+from mltrain.configs import resolve_xgb_device
 from mltrain.features import engineer_features
 from mltrain.metrics import calibration_summary
 
@@ -338,7 +339,15 @@ def main() -> None:
         "--out-md",
         default=os.path.join(ROOT, "analysis", "2026-11-16", "tahap2-pipeline-v4-study.md"),
     )
+    ap.add_argument(
+        "--device",
+        choices=("cpu", "cuda", "auto"),
+        default="cpu",
+        help="XGBoost device (cpu, cuda, or auto). Default: cpu.",
+    )
     args = ap.parse_args()
+    xgb_device = resolve_xgb_device(args.device)
+    dev_params = {"device": xgb_device} if xgb_device != "cpu" else {}
 
     print(f"[Stage2] Loading {args.input}...")
     df = pd.read_csv(args.input)
@@ -404,7 +413,7 @@ def main() -> None:
         X_eng[norm_win_val],
         y[norm_win_val],
         feature_names=full_cols,
-        params={"max_depth": 3, "min_child_weight": 200, "colsample_bytree": 0.6},
+        params={**dev_params, "max_depth": 3, "min_child_weight": 200, "colsample_bytree": 0.6},
     )
     d_all_full = xgb.DMatrix(X_eng, feature_names=full_cols)
     df["v4_standalone"] = bst_standalone.predict(
@@ -458,7 +467,7 @@ def main() -> None:
             base_margin_tr=base_margin_all[m_tr],
             base_margin_val=base_margin_all[m_val],
             feature_names=hybrid_feat_names,
-            params=p,
+            params={**dev_params, **p},
         )
         p_val = bst_h.predict(
             xgb.DMatrix(

@@ -23,7 +23,7 @@ DEPLOY=false
 EPOCHS=1200
 TUNE_TRIALS=150
 MIN_MOVE="0.0005"
-QUANT_FLAG="--quant-features"
+QUANT_FLAG=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -32,7 +32,7 @@ while [[ $# -gt 0 ]]; do
     --tune-trials) TUNE_TRIALS="$2"; shift 2 ;;
     --epochs)    EPOCHS="$2"; shift 2 ;;
     --min-move)  MIN_MOVE="$2"; shift 2 ;;
-    --no-quant-features) QUANT_FLAG=""; shift ;;
+    --quant-features) QUANT_FLAG="--quant-features"; shift ;;
     --deploy)    DEPLOY=true; shift ;;
     --help)
       echo "Usage: ./runTraining.sh [--days 30] [--tune] [--tune-trials 100] [--min-move 0.0005] [--deploy]"

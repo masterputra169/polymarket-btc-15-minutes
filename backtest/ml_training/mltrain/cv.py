@@ -38,6 +38,7 @@ def walk_forward_cv(
     embargo: int = 0,
     num_boost_round: int = DEFAULT_NUM_BOOST_ROUND,
     early_stopping: int = DEFAULT_EARLY_STOPPING,
+    device: str = "cpu",
 ) -> tuple:
     """Walk-forward CV: train on folds 1..k, validate on fold k+1.
     Optionally returns out-of-fold predictions AND raw margins for calibration,
@@ -83,6 +84,7 @@ def walk_forward_cv(
             "scale_pos_weight": float(spw_f),
             "seed": seed,
             "tree_method": "hist",
+            **({"device": device} if device != "cpu" else {}),
             **cfg,
         }
         # feature_weights requires colsample_bytree < 1.0

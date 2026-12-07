@@ -17,6 +17,7 @@ from mltrain.configs import (
     N_CV_FOLDS,
     NUM_BOOST_ROUND,
     SEED_CONFIG_KEYS,
+    resolve_xgb_device,
     seed_configs,
 )
 
@@ -84,3 +85,14 @@ class TestSeedConfigImmutability:
         params = {"objective": "binary:logistic", **seed_configs()["A_balanced"]}
         assert params["max_depth"] == 5
         assert params["objective"] == "binary:logistic"
+
+
+class TestResolveXgbDevice:
+    def test_explicit_and_invalid_devices(self) -> None:
+        assert resolve_xgb_device("cpu") == "cpu"
+        assert resolve_xgb_device("CUDA") == "cuda"
+        with pytest.raises(ValueError, match="Unsupported --device"):
+            resolve_xgb_device("tpu")
+
+    def test_auto_falls_back_cleanly_to_cpu_or_cuda(self) -> None:
+        assert resolve_xgb_device("auto") in ("cpu", "cuda")
