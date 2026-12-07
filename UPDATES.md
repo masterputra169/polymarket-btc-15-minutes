@@ -6,6 +6,25 @@
 
 ---
 
+## 2026-12-07 — 75-Day Pipeline v4 Retrain & Promotion (`20261207-p2-4c3518` + `v4-hybrid-20261207`)
+
+- **Why:** Prior live model (`20261116-p2-ef8dfd`, trained `2026-11-16`) aged `21d` through the `$65k → $43.5k` crash, dropping `38`-trade recent WR to `60.5%` (`CUSUM=5.09` drift alert), while R2 Market Tape reached `75/75` distinct days (`tape_v4_retrain = READY`).
+- **75-Day Tape Pull & Dataset (`npm run tape:pull`, `buildTapeV4Dataset.mts`, `trainStage2PipelineV4.py`):**
+  - Pulled `562` new hourly files (`323.0 MB`), completing `75` distinct days (`2026-09-24 .. 2026-12-07`); `npm run tape:audit` scanned `349` recent files (`0` unreadable, `0` bad lines, `1,129,620` snapshots).
+  - Extracted `89,993` aligned 1 Hz panel rows across `7,050` resolved markets (`2026-09-24 07:00Z .. 2026-12-07 01:45Z`) + `6,913` single-row `training_data_v4.csv` (`88` features) and refreshed [analysis/2026-12-07/tahap2-pipeline-v4-study.md](analysis/2026-12-07/tahap2-pipeline-v4-study.md) (`v4 Standalone` on `1,731` OOS markets: Normal Acc `74.72%`, Brier `0.1657`; Final 15–45s Brier `0.1050`, Skill `+0.85%`).
+- **Candidate Base v2 (`20261207-p2-4c3518`, `trainXGBoost_v3.py`, `ml_registry/`):**
+  - Refreshed `polymarket_lookup.json` (`+1,970` priced markets → `36,971` total) and generated `36,932` real-labeled rows (`2025-10-17 12:30Z .. 2026-12-07 02:45Z`; Holdout start `2026-08-14 10:45Z`, Train end `2026-10-09 07:30Z`, **Strict Test `5,524` rows `2026-10-09 11:45Z .. 2026-12-07 02:45Z`**).
+  - Trained `XGBoost` (`60` Optuna trials, `1,199` trees, `60/79` active features after TreeSHAP pruning `19`) + `LightGBM` (`15` Optuna trials, `65` trees, `0.5/0.5` OOF blend): Test Acc **`75.43%`**, AUC **`0.8491`**, LogLoss `0.4728`, Brier `0.1591`, ECE `0.0302`, Brier Skill vs market **`+5.28%`**.
+  - `retrainGate` passed `10/11` checks (`rel_accuracy` drop `0.36pp <= 2pp`, `rel_auc` drop `41bp <= 100bp`, `market_skill +0.0528 > 0`), with one `-0.32pp` base-only miss on `high_conf_accuracy` (`77.68%` vs `78.00%` floor at `92.54%` coverage) explicitly overridden in `ml_registry/journal.jsonl` because the paired Option B Hybrid stack beat every candidate strictly OOS.
+- **Option B (`20261207-p2-4c3518` + `v4-hybrid-20261207`, `331` depth-2 trees, `162.8 KB`, parity `4.31e-07`) Promotion (`public/ml/`):**
+  - Strict 75d Test OOS (`1,394` markets `2026-11-22 13:30Z .. 2026-12-07 01:45Z`, CLOB L2 ask + CLOB V2 taker fee, `p <= 65c`, `edge >= 8%`, `conf >= 30%`, Gate `20f` ON, `$2`/trade):
+    - **Option B (`20261207` Base + `75d` Hyb):** LogLoss `0.5118`, Brier `0.1729`, ECE `0.0162`, Skill `-0.49%` | **`26` trades, `76.92% WR` (`+15.14pp` vs `61.78%` BE), `+$14.39` (`+27.67% ROI`), PF `2.17`, MaxDD `$2.88`, DSR `0.6582`**.
+    - Option A (`20261116` Base + `75d` Hyb): `15` tr, `73.33% WR`, `+$6.15` (`+20.50% ROI`), PF `1.75`, MaxDD `$4.11`, DSR `0.3591`.
+    - Current (`20261116` Base + `v4-hybrid-20261116`): `15` tr, `73.33% WR`, `+$6.30` (`+21.00% ROI`), PF `1.77`, MaxDD `$4.11`, DSR `0.3664`.
+    - Base-only (`20261116`: `402` tr `60.45% WR` `-$9.74`; `20261207`: `502` tr `61.75% WR` `+$15.21` / PF `1.04` / MaxDD `$29.61` / DSR `0.1653`).
+- **Combo B Continuity & Live VPS Deploy (`polyvps`):** Cloned `20261116-p2-ef8dfd` Combo B parameters identically under `20261207-p2-4c3518` in `/opt/polybtc15/bot/data/model_profiles.json` (`midPhaseMaxPrice=0.60`, `minEntryEdge=0.08`, `maxHybridBoost=0.05`, `baseMlConfMin=0.16`), reset `drift_state.json` CUSUM on retrain deploy, verified `HAS_POS=false`, rebuilt `dist/`, refreshed Study Portal, and restarted `polybtc15-bot` cleanly.
+- **Verification:** `loadMLModelFromDisk()` `ok=true` (`Model id: 20261207-p2-4c3518`, `Hybrid Residual v4 ACTIVE (v4-hybrid-20261207): 331 depth-2 trees`), `npm run typecheck` **PASS**, `vitest run` (`treeEval`, `modelRegistry`, `retrainGate`) **31/31 PASS**, `npm run build` **PASS**.
+
 ## 2026-12-06 — Bot Engine & Frontend High-Speed Optimization (`monteCarlo`, `FlatForest`, Cache, `broadcastLazy`, Event Wake-Up, rAF + Lazy Desks)
 
 - **Analytical Closed-Form `simulateBTCPaths` (`bot/src/engines/monteCarlo.ts`, `bot/src/engines/__tests__/monteCarlo.test.ts`):** Replaced the `1,000 × 20` Box-Muller loop and array sort with exact analytical log-normal GBM closed-form probabilities + Acklam `normalInvCDF` quantiles (`3.5036 ms → 0.0035 ms/call`, **~1,001×** speedup).
@@ -551,19 +570,19 @@
 
 ## Current status
 
-_Last updated: 2026-11-25 08:55 WIB_
+_Last updated: 2026-12-07 11:10 WIB_
 
 | Area | State |
 |---|---|
-| Bot | active, **DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed); evaluating `20261116-p2-ef8dfd` + Hybrid Residual v4 (`$100` fresh test) |
-| JEV / TypeSafe layer | **v5 ACTIVE in VETO** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true` rolling-100 self-guard; `253` v5 windows, `64.7%` dirAcc) |
-| Online ML Calibration | **ACTIVE** (`ML_ONLINE_CALIBRATION_MODE=active`, `300` windows, `calBrier < rawBrier`, rolling Brier self-guard) |
-| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`, currently `SHADOW`)** (`75/100` trades, `holdoutAUC = 0.8036`, `holdoutBrier = 0.1864`; auto-promotes to `VETO` + Telegram alert at `n >= 100 & AUC >= 0.58`, self-guard demote `< 0.56`) |
-| Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** — deduplicated Telegram alerts persisted in `bot/data/milestone_state.json` for Meta-Labeler, Maker markout (`15` post-patch fills), Pipeline v4 tape (`75d`), and live-money readiness (advisory only) |
-| ML model | **`20261116-p2-ef8dfd` + `v4-hybrid-20261116` Overlay LIVE** (`83f` v2 base + `412` depth-2 Chainlink/TWAP/L2 residual trees; `ML_HYBRID_RESIDUAL_ENABLED=true`) · Val Acc `73.68% → 74.93%`, AUC `0.8252 → 0.8355`, Brier `0.1723 → 0.1653`, ECE `0.0411 → 0.0141` (parity `3.16e-07`) |
-| Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE + 54d Tape Lab** (`4,587,177` 1 Hz snapshots / `5,076` resolved mkts `2026-09-24 → 2026-11-16`) · Normal window OOS `75.97%` Acc / `0.1597` Brier; Final 15–45s `87.33%` Acc (`v4 Standalone`) & `0.0874` Brier (`v4 Stack`) |
-| ML previous (395d / 365d / 180d) | **`20261115-p2-c3e0fd` (`395d` 83f)**, **`20261115-p2-5de02d` (`365d` 79f)** & **`20261114-p2-9384fe` (`180d` 79f)** — all available for 1-click hot-swap |
-| Model switcher | **Live in dashboard (`ML Engine` panel)** · `20261116-p2-ef8dfd` profile tuned for Hybrid v4 (`mlConfMin=0.30`, `hardMlFloor=0.30`, `earlyPhaseMaxPrice=0.65`, `moderateMinMlEdge=0.035`, `limitOrder.maxUnfilledSec=35`, `fokFallbackMinEdge=0.025`, `fokFallbackMinMlConf=0.32`) |
+| Bot | active, **DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed); evaluating `20261207-p2-4c3518` + `v4-hybrid-20261207` w/ Combo B (`$100` fresh test) |
+| JEV / TypeSafe layer | **v5 ACTIVE in VETO** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true` rolling-100 self-guard; `1,358+` v5 windows, `59.6%` dirAcc) |
+| Online ML Calibration | **ACTIVE** (`ML_ONLINE_CALIBRATION_MODE=active`, `300+` windows, `calBrier < rawBrier`, rolling Brier self-guard) |
+| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`, currently `SHADOW`)** (`108/100` trades, `AUC 0.4846` < `0.58` min gate; stays `SHADOW` until AUC >= `0.58`) |
+| Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** — deduplicated Telegram alerts persisted in `bot/data/milestone_state.json` for Meta-Labeler, Maker markout (`30` post-patch fills), Pipeline v4 tape (`75/75d`), and live-money readiness (advisory only) |
+| ML model | **`20261207-p2-4c3518` + `v4-hybrid-20261207` Overlay LIVE** (`36,932` rows `2025-10-17 → 2026-12-07`, `60/79` active features + `331` depth-2 Chainlink/TWAP/L2 residual trees; `ML_HYBRID_RESIDUAL_ENABLED=true`) · Base Test Acc `75.43%`, AUC `0.8491`, Skill `+5.28%`; Hybrid 75d OOS `76.92% WR` / `+$14.39` (`+27.67% ROI`, PF `2.17`, DSR `0.6582`, parity `4.31e-07`) |
+| Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE + 75d Tape Lab** (`89,993` panel rows / `7,050` resolved mkts `2026-09-24 → 2026-12-07`) · Strict 75d OOS `v4 Hybrid` (`76.92% WR`, `+27.67% ROI`, MaxDD `$2.88`); `v4 Standalone` Normal Acc `74.72%`, Final 15–45s Brier `0.1050` (`+0.85%` skill) |
+| ML previous (395d / 365d / 180d) | **`20261116-p2-ef8dfd` (`395d` 83f)**, **`20261115-p2-c3e0fd` (`395d` 83f)**, **`20261115-p2-5de02d` (`365d` 79f)** & **`20261114-p2-9384fe` (`180d` 79f)** — all registered for rollback |
+| Model switcher | **Live in dashboard (`ML Engine` panel)** · `20261207-p2-4c3518` Combo B profile (`mlConfMin=0.30`, `baseMlConfMin=0.16`, `maxHybridBoost=0.05`, `minEntryEdge=0.08`, `midPhaseMaxPrice=0.60`, `midPhaseMinEdge=0.10`, `earlyPhaseMaxPrice=0.65`) |
 | Live bankroll | $13.15 (pUSD) · 11 trades total (4W / 7L, 36.4% WR) |
 | Paper bankroll | **$116.10 (`+$16.10` net, `51W / 24L` = `68.0% WR` across `75` trades on `$100` fresh test)** · commit-stamped journal (`entry.gitCommit`) · prior 926-trade history archived in `bot/data/archive_20261116_pre_alltime_100/` |
 | Next update backlog | **Active Quant Milestones:** (1) Promote `Stage-2 Meta-Labeler` (`ML_META_LABELER_MODE=veto`) at `n = 100` (`75/100`, `AUC 0.8036`), (2) Audit post-patch `maker_join` markout (`m15`/`m60`) after `Cancel-on-Toxicity` deployment, (3) Pipeline v4 retrain at `75–90d+` R2 tape, (4) `5`-share `LIVE` (`DRY_RUN=false`) once Meta-Labeler & positive maker markout verified |

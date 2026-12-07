@@ -1,0 +1,88 @@
+{
+  "id": "20261207-p2-4c3518",
+  "registeredAt": "2026-12-07T04:07:31.591Z",
+  "source": "manual-retrain-v4 2026-12-07",
+  "featurePipeline": 2,
+  "sourceSha256": {
+    "xgboost_model.json": "4c35186896040c8b3c25bbba4377909b011cd4c2e4fdd7dd1704c23a3d540e01",
+    "lightgbm_model.json": "c115920359e8b213c350681ef8df894a332e11fd377f48d0cd670ec27032e827",
+    "norm_browser.json": "c581900f560fd2e2be3aed97882ebcd2101fe4ab15c72a92018e02cf1e3ca609"
+  },
+  "storedSha256": {
+    "xgboost_model.json.gz": "28a187506d44156a0c9870a7e74a66026df700eb190c08ea6dfffad53e29d88d",
+    "lightgbm_model.json.gz": "f85e4706e334a3257df4585d72a065bd94290242506d69cc1b03b02eb6052529",
+    "norm_browser.json.gz": "b181cc080efd9e70f2ebb3a8b9005b0ea6c0895d50b251ccd667f33c88f26aec"
+  },
+  "artifactRef": null,
+  "metrics": {
+    "xgb": {
+      "accuracy": 0.7538,
+      "auc": 0.8501,
+      "f1": 0.7453,
+      "logloss": 0.4715,
+      "brier": 0.1587,
+      "calibration_ece": 0.0303,
+      "calibration_mce": 0.0734,
+      "high_conf_accuracy": 0.7768,
+      "high_conf_ratio": 92.54,
+      "high_conf_count": 5112,
+      "high_conf_threshold": 0.55,
+      "cv_auc": 0.8599,
+      "cv_acc": 0.7708,
+      "cv_test_acc_gap": -0.017,
+      "cv_test_auc_gap": -0.0098,
+      "holdout_accuracy": 0.7605,
+      "holdout_auc": 0.853,
+      "test_holdout_acc_gap": -0.0067,
+      "test_holdout_auc_gap": -0.0028,
+      "test_samples": 5524,
+      "holdout_samples": 3908,
+      "market_brier": 0.168,
+      "brier_skill_vs_market": 0.0556,
+      "logloss_skill_vs_market": 0.0501,
+      "market_skill_samples": 5524
+    },
+    "ensemble": {
+      "accuracy": 0.7543,
+      "auc": 0.8491,
+      "logloss": 0.4728,
+      "brier": 0.1591,
+      "calibration_ece": 0.0302,
+      "calibration_mce": 0.0643,
+      "weight_source": "oof_cv",
+      "test_samples": 5524,
+      "holdout_samples": 3908,
+      "strict_holdout": true,
+      "market_brier": 0.168,
+      "brier_skill_vs_market": 0.0528,
+      "logloss_skill_vs_market": 0.0474,
+      "market_skill_samples": 5524
+    },
+    "ensembleWeights": {
+      "xgb": 0.5,
+      "lgb": 0.5
+    }
+  },
+  "training": {
+    "csvStored": false,
+    "csvSha256": null,
+    "csvMissingReason": "36,932-row all-time CSV omitted from git",
+    "meta": {
+      "feature_pipeline": 2,
+      "quant_features": false,
+      "market_price_source": "lookup_1min",
+      "generated_at": "2026-12-07T03:07:26.759Z",
+      "days": 420,
+      "seed": 42,
+      "rows": 36932,
+      "first_slug_ts": 1760704200,
+      "last_slug_ts": 1796611500,
+      "feature_names": "(54 names)"
+    },
+    "reportStored": true
+  },
+  "notes": [
+    "75-day Pipeline v4 retrain (36,932 mkts 2025-10-17..2026-12-07, 60 XGB + 15 LGB Optuna trials, 0.5/0.5 OOF blend)",
+    "Promoted with v4-hybrid-20261207 (331 depth-2 trees on 89,993 75d tape rows / 7,050 mkts, parity 4.31e-07)"
+  ]
+}
