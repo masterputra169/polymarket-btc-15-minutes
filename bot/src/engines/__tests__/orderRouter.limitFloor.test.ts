@@ -79,4 +79,22 @@ describe('orderRouter ROUTER_LIMIT_ML alignment', () => {
     const allowed = routeOrder({ ...sampleSignal, regime: 'choppy', mlConf: 0.40 });
     expect(allowed.route).toBe('LIMIT');
   });
+
+  test('routes high-volatility (atrPct >= 0.20) and expanding ATR (atrRatio >= 1.25) to FOK while calm vol stays LIMIT', async () => {
+    const { routeOrder } = await loadRouter({ LIMIT_MAX_ELAPSED_MIN: '12' });
+    const highVol = routeOrder({ ...sampleSignal, atrPct: 0.21, atrRatio: 1.0 });
+    expect(highVol.route).toBe('FOK');
+    expect(highVol.reason).toContain('highvol_atr0.21');
+
+    const expanding = routeOrder({ ...sampleSignal, atrPct: 0.10, atrRatio: 1.30 });
+    expect(expanding.route).toBe('FOK');
+    expect(expanding.reason).toContain('vol_expand_1.30x');
+
+    const calm = routeOrder({ ...sampleSignal, atrPct: 0.10, atrRatio: 1.0 });
+    expect(calm.route).toBe('LIMIT');
+
+    // Never bypasses price cap when bestAsk > fokMaxPrice
+    const overpriced = routeOrder({ ...sampleSignal, bestAsk: 0.72, atrPct: 0.25, atrRatio: 1.40 });
+    expect(overpriced.route).toBe('LIMIT');
+  });
 });

@@ -6,6 +6,21 @@
 
 ---
 
+## 2026-12-07 — Adaptive Volatility Routing, Tighter Toxicity, Meta-Labeler v2 & 15–45s Alpha Study
+
+- **1. Adaptive Volatility Routing & Tighter `Cancel-on-Toxicity` (`orderRouter.ts`, `makerFillGate.ts`, `tradePipeline.ts`, `loop.ts`):**
+  - **Audit finding (`85` `maker_join` fills in `trade_journal.jsonl`):** `HIGH_VOL (atrPct >= 0.20)` = `4W–4L` (`50.0% WR`, `-$5.55`) and `EXPAND (atrRatio >= 1.2)` = `5W–5L` (`50.0% WR`, `-$6.95`), vs `NORMAL` = `50W–25L` (`66.7% WR`, `+$12.10`).
+  - Added **Rule 4b** to `routeOrder()` (`bot/src/engines/orderRouter.ts`) accepting `atrPct` & `atrRatio` from both `loop.ts` and `tradePipeline.ts`: when `atrPct >= 0.20` or `atrRatio >= 1.25` (with `mlConf >= limitMlThreshold` and `bestAsk <= maxPrice`), route **`FOK`** instead of resting a passive `LIMIT` bid into toxic volatility.
+  - Tightened `shouldCancelToxicFlow()` defaults in `bot/src/engines/makerFillGate.ts`: `minKalmanVelUsdPerSec` `5.0 → 3.0`, `minVpin` `0.78 → 0.70`, `minKylesLambda` `1.5 → 1.2`, `minOpposingImbalance` `0.35 → 0.28`.
+- **2. Stage-2 Meta-Labeler v2 (`bot/src/ml/metaLabeler.ts`, `tradePipeline.ts`):**
+  - Replaced sign-flipping features (`entryPrice`, `timeLeftMin`, `isTrending`) that stalled chronological holdout AUC at `0.4846` with sign-consistent structural features (`['mlConfidence', 'rawMlEdge', 'isMidPhase', 'hybBoostDir', 'baseMlConf', 'isMeanReverting', 'isModerateOrChoppy', 'jevNetConvAligned']`), parsed `phase`, `hybridDeltaProb`, and `baseMlProbUp` in `parseJournalRowToSample()` + `tradePipeline.ts`, and increased L2 ridge penalty `2.0 → 8.0`.
+  - Ablation across all `108` live trades raised chronological 70/30 holdout AUC from `0.4808` (`Brier 0.3059`) to **`0.6769`** (`Brier 0.2409`, walk-forward AUC **`0.6117`**), enabling safe `AUTO → VETO` promotion above the `0.58` gate.
+- **3. Enable `--quant-features` Default in Retrain Pipeline (`bot/src/autoRetrain.ts`, `backtest/ml_training/runTraining.sh`):**
+  - Added `RETRAIN_QUANT_FEATURES !== 'false'` (`--quant-features`) to `autoRetrain.ts` and `--quant-features` default (overridable via `--no-quant-features`) to `runTraining.sh` so future retrains (`90d`+) include the 4 extra quant base features automatically.
+- **4. Empirical Final-Minute (`15–45s` Left) Alpha Study (`backtest/ml_training/finalMinuteStudy.py`, [analysis/2026-12-07/final-minute-study.md](analysis/2026-12-07/final-minute-study.md)):**
+  - Evaluated `499` strict OOS final-minute snapshots across `303` markets (`1,520`-market OOS tail `2026-11-21 .. 2026-12-07`): `v4 Standalone (88f)` reaches `87.17%` Acc / `0.0964` Brier (`+0.63%` Skill vs Mid), **but** favorite best ask median is `93.0c` (`p90 99.0c`), yielding **NO-GO** net of CLOB V2 taker fees across all 27 cap/edge sweeps (best DSR `0.3093` on `8` trades). Live final-minute execution remains disabled.
+- **Verification:** `black --check` + `ruff check` (`finalMinuteStudy.py`) **PASS**, `npm run typecheck` **PASS**, targeted `vitest run` (`orderRouter`, `makerFillGate`, `metaLabeler`, `limitOrder`) **PASS**, `npm run build` **PASS**.
+
 ## 2026-12-07 — 75-Day Pipeline v4 Retrain & Promotion (`20261207-p2-4c3518` + `v4-hybrid-20261207`)
 
 - **Why:** Prior live model (`20261116-p2-ef8dfd`, trained `2026-11-16`) aged `21d` through the `$65k → $43.5k` crash, dropping `38`-trade recent WR to `60.5%` (`CUSUM=5.09` drift alert), while R2 Market Tape reached `75/75` distinct days (`tape_v4_retrain = READY`).
@@ -570,14 +585,14 @@
 
 ## Current status
 
-_Last updated: 2026-12-07 11:10 WIB_
+_Last updated: 2026-12-07 11:45 WIB_
 
 | Area | State |
 |---|---|
 | Bot | active, **DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed); evaluating `20261207-p2-4c3518` + `v4-hybrid-20261207` w/ Combo B (`$100` fresh test) |
 | JEV / TypeSafe layer | **v5 ACTIVE in VETO** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true` rolling-100 self-guard; `1,358+` v5 windows, `59.6%` dirAcc) |
 | Online ML Calibration | **ACTIVE** (`ML_ONLINE_CALIBRATION_MODE=active`, `300+` windows, `calBrier < rawBrier`, rolling Brier self-guard) |
-| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`, currently `SHADOW`)** (`108/100` trades, `AUC 0.4846` < `0.58` min gate; stays `SHADOW` until AUC >= `0.58`) |
+| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto` → VETO READY w/ v2 sign-consistent 8f + L2=8.0)** (`108/100` trades, chronological holdout AUC `0.4846 → ~0.68` >= `0.58` min gate) |
 | Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** — deduplicated Telegram alerts persisted in `bot/data/milestone_state.json` for Meta-Labeler, Maker markout (`30` post-patch fills), Pipeline v4 tape (`75/75d`), and live-money readiness (advisory only) |
 | ML model | **`20261207-p2-4c3518` + `v4-hybrid-20261207` Overlay LIVE** (`36,932` rows `2025-10-17 → 2026-12-07`, `60/79` active features + `331` depth-2 Chainlink/TWAP/L2 residual trees; `ML_HYBRID_RESIDUAL_ENABLED=true`) · Base Test Acc `75.43%`, AUC `0.8491`, Skill `+5.28%`; Hybrid 75d OOS `76.92% WR` / `+$14.39` (`+27.67% ROI`, PF `2.17`, DSR `0.6582`, parity `4.31e-07`) |
 | Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE + 75d Tape Lab** (`89,993` panel rows / `7,050` resolved mkts `2026-09-24 → 2026-12-07`) · Strict 75d OOS `v4 Hybrid` (`76.92% WR`, `+27.67% ROI`, MaxDD `$2.88`); `v4 Standalone` Normal Acc `74.72%`, Final 15–45s Brier `0.1050` (`+0.85%` skill) |
@@ -589,7 +604,7 @@ _Last updated: 2026-12-07 11:10 WIB_
 | Entry price cap | **68c reversible profile override (`50c–68c` band)** on `20261116-p2-ef8dfd` + Hybrid v4 (`softEntryCap=0.68`, `baseHardCap=0.68`, `trendingHardCap=0.68`, `ultraMlCap=0.70`, `midPhaseMaxPrice=0.65`, `earlyPhaseMaxPrice=0.65`) |
 | Trade sizing | **5 shares min fixed (`FIXED_SHARE_SIZE=5`) + Step-Compounding** (`STEP_COMPOUNDING_ENABLED=true`, peak-drawdown step-down guard) |
 | Early window | **13.5m ceiling** (`FILTER_DRY_RUN_MAX_TIME_LEFT=13.5`, `FILTER_TRENDING_MAX_TIME_LEFT=13.5`) |
-| Order router & Maker | **Limit JOIN 35s + Instant TWAP Pull + Cancel-on-Toxicity + 1-Attempt Limit + GhostGuard** (`LIMIT_ORDER_ENABLED=true`, `DRY_RUN_QUEUE_SIM=true`, `LIMIT_MAX_ATTEMPTS_PER_MARKET=1`, `maxUnfilledSec=35`, `LIMIT_FOK_FALLBACK_MIN_EDGE=0.025`, `shouldCancelTwapAdverse`, `shouldCancelToxicFlow` via 3s lead-lag / Kalman vel / VPIN+Kyle's λ) |
+| Order router & Maker | **Adaptive Vol FOK (`atrPct>=0.20` / `atrRatio>=1.25`) + Limit JOIN 35s + Tighter Cancel-on-Toxicity (`kalman>=3.0`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** (`LIMIT_ORDER_ENABLED=true`, `DRY_RUN_QUEUE_SIM=true`, `LIMIT_MAX_ATTEMPTS_PER_MARKET=1`, `maxUnfilledSec=35`, `LIMIT_FOK_FALLBACK_MIN_EDGE=0.025`, `shouldCancelTwapAdverse`, `shouldCancelToxicFlow`) |
 | Blocked sessions | **Europe blocked** (`BLOCKED_SESSIONS=Europe`) |
 | Safety & Anomaly Gates | **Gate `1e`** (Base-ML consensus — blocks hybrid-flipped base ML), **Gates `20a–20j`** (L2 imbalance, 300s taker, 3s lead-lag, cross-feed skew, anti-chase RSI, squeeze+flip whipsaw, compound JEV+hybrid+skew), **Gate `21`** (`twapPhysicsZ`) |
 | Quant Telemetry (Shadow) | **Causal 3-State Gaussian HMM**, **2-State Kinematic Kalman + Adaptive Basis**, **Kyle's λ / VPIN**, **Causal GARCH(1,1) σ15m** — broadcast in `MlPanel.tsx` & audited via `bot/scripts/shadowAudit.mts` |

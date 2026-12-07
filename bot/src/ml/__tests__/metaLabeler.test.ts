@@ -147,4 +147,43 @@ describe('Stage-2 Meta-Labeler', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('extracts and learns sign-consistent MID phase, signed hybrid boost, and baseMlConf from journal rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poly-meta-v2-'));
+    try {
+      const jf = join(dir, 'journal.jsonl');
+      const lines: string[] = [];
+      for (let i = 0; i < 40; i++) {
+        const good = i % 2 === 0;
+        const side = i % 4 < 2 ? 'UP' : 'DOWN';
+        // Winning rows: EARLY phase, strong baseMlConf, tiny or negative hybrid boost.
+        // Losing rows: MID phase, weak baseMlConf, large directional hybrid boost (>= +8pp).
+        const boostMag = good ? 0.01 : 0.09;
+        lines.push(JSON.stringify({
+          entry: {
+            side,
+            phase: good ? 'EARLY' : 'MID',
+            tokenPrice: 0.62,
+            mlConfidence: 0.34,
+            mlProbUp: side === 'UP' ? 0.67 : 0.33,
+            baseMlProbUp: side === 'UP' ? (good ? 0.72 : 0.56) : (good ? 0.28 : 0.44),
+            hybridDeltaProb: side === 'UP' ? boostMag : -boostMag,
+            timeLeftMin: good ? 11.5 : 7.0,
+            regime: good ? 'mean_reverting' : 'moderate',
+          },
+          exit: { outcome: good ? side : (side === 'UP' ? 'DOWN' : 'UP') },
+        }));
+      }
+      writeFileSync(jf, lines.join('\n') + '\n');
+      const m = initMetaLabeler(jf);
+      expect(m).not.toBeNull();
+      expect(m!.holdoutAuc!).toBeGreaterThan(0.90);
+      // index 2 = isMidPhase (-), index 3 = hybBoostDir (-), index 4 = baseMlConf (+)
+      expect(m!.weights[2]).toBeLessThan(-0.15);
+      expect(m!.weights[3]).toBeLessThan(-0.15);
+      expect(m!.weights[4]).toBeGreaterThan(0.15);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

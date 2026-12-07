@@ -66,6 +66,7 @@ const CFG = {
   enrichDays:     envNum('RETRAIN_ENRICH_DAYS', 60, 1, 1500),    // recent Polymarket tick-price refresh window
   fetchPrices:    process.env.RETRAIN_FETCH_PRICES !== 'false',
   requireFreshData: process.env.RETRAIN_REQUIRE_FRESH_DATA !== 'false',
+  quantFeatures: process.env.RETRAIN_QUANT_FEATURES !== 'false',
   maxLookupStaleDays: envNum('RETRAIN_LOOKUP_MAX_STALE_DAYS', 7, 1, 180),
   tuneTrials:     envNum('RETRAIN_TUNE_TRIALS', 100, 10, 500),
   minAccuracy:    envNum('RETRAIN_MIN_ACCURACY', 0.70, 0.50, 0.99),
@@ -474,7 +475,8 @@ async function runPipeline() {
   // Step 3: Generate training data
   log.info('Step 3/7: Generating training data...');
   const polyFlag = existsSync(polyLookup) ? `--polymarket-lookup "${polyLookup}"` : '';
-  run(`node "${resolve(TRAINING_DIR, 'generateTrainingData.mts')}" --days ${CFG.days} ${polyFlag}`.trim(), { timeout: 30 * 60 * 1000 });
+  const quantFlag = CFG.quantFeatures ? '--quant-features' : '';
+  run(`node "${resolve(TRAINING_DIR, 'generateTrainingData.mts')}" --days ${CFG.days} ${polyFlag} ${quantFlag}`.trim(), { timeout: 30 * 60 * 1000 });
 
   // Step 4: Train
   log.info('Step 4/7: Training models (XGB + LGB)...');

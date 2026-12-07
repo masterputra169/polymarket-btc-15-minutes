@@ -888,6 +888,12 @@ export async function executeDirectionalTrade({
       rawMlEdge: Number.isFinite(mlSideProb) ? (mlSideProb - betMarketPrice) : 0,
       timeLeftMin: timeLeftMin ?? 7.5,
       regime: regimeInfo?.regime ?? null,
+      side: betSide,
+      phase: rec?.phase ?? null,
+      hybridDeltaProb: typeof mlResult.hybridDeltaProb === 'number' ? mlResult.hybridDeltaProb : null,
+      baseMlConf: typeof mlResult.baseMlProbUp === 'number' && Number.isFinite(mlResult.baseMlProbUp)
+        ? Math.abs(mlResult.baseMlProbUp - 0.5) * 2
+        : mlResult.mlConfidence,
       jevNetConvAligned: computeJevAlignedSignal(betSide, jevForFilter ? {
         netConviction: jevForFilter.netConviction,
         direction: jevForFilter.direction,
@@ -1210,6 +1216,8 @@ export async function executeDirectionalTrade({
         regime: regimeInfo?.regime ?? 'moderate',
         spread: betBook?.spread ?? null,
         btcPrice: lastPrice ?? 0,
+        atrPct: atr?.atrPct ?? null,
+        atrRatio: atr?.atrRatio ?? null,
       })
       : { route: 'FOK', reason: 'maker_sim_off' };
     const makerSimOn = liveRoute.route === 'LIMIT';

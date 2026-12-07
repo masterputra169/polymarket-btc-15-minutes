@@ -134,11 +134,11 @@ export function shouldCancelToxicFlow({
   kylesLambda = null,
   kylesLambdaR2 = null,
   tradeImbalance = null,
-  minKalmanVelUsdPerSec = 5.0,
-  minVpin = 0.78,
-  minKylesLambda = 1.5,
+  minKalmanVelUsdPerSec = 3.0,
+  minVpin = 0.70,
+  minKylesLambda = 1.2,
   minKylesLambdaR2 = 0.15,
-  minOpposingImbalance = 0.35,
+  minOpposingImbalance = 0.28,
 }: {
   side: 'UP' | 'DOWN' | string | null | undefined;
   leadLagDirection?: 'UP' | 'DOWN' | string | null;

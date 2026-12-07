@@ -2347,6 +2347,8 @@ export async function pollOnce() {
           regime: regimeInfo?.regime ?? 'moderate',
           spread: spreadForSide,
           btcPrice: lastPrice ?? 0,
+          atrPct: atr?.atrPct ?? null,
+          atrRatio: atr?.atrRatio ?? null,
         });
 
         if (routeDecision.route === 'FOK') {

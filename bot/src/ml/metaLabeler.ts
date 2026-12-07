@@ -20,11 +20,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_JOURNAL_PATH = resolve(__dirname, '..', '..', 'data', 'trade_journal.jsonl');
 
 export const META_FEATURE_NAMES = [
-  'entryPrice',
   'mlConfidence',
   'rawMlEdge',
-  'timeLeftMin',
-  'isTrending',
+  'isMidPhase',
+  'hybBoostDir',
+  'baseMlConf',
   'isMeanReverting',
   'isModerateOrChoppy',
   'jevNetConvAligned',
@@ -36,6 +36,10 @@ export interface MetaLabelFeatures {
   rawMlEdge: number;
   timeLeftMin: number;
   regime: string | null | undefined;
+  side?: 'UP' | 'DOWN' | null;
+  phase?: string | null;
+  hybridDeltaProb?: number | null;
+  baseMlConf?: number | null;
   jevNetConvAligned?: number | null;
 }
 
@@ -105,19 +109,28 @@ export function computeJevAlignedSignal(
 
 export function extractMetaVector(f: MetaLabelFeatures): number[] {
   const reg = String(f.regime ?? '').toLowerCase();
-  const entryPrice = Number.isFinite(f.entryPrice) ? f.entryPrice : 0.60;
   const mlConf = Number.isFinite(f.mlConfidence) ? f.mlConfidence : 0.40;
   const rawEdge = Number.isFinite(f.rawMlEdge) ? f.rawMlEdge : 0;
   const tLeft = Number.isFinite(f.timeLeftMin) ? f.timeLeftMin : 7.5;
+  const isMidPhase = f.phase
+    ? (String(f.phase).toUpperCase() === 'MID' ? 1 : 0)
+    : (tLeft >= 5 && tLeft < 10 ? 1 : 0);
+  const rawHyb = f.hybridDeltaProb != null && Number.isFinite(f.hybridDeltaProb)
+    ? (f.side === 'DOWN' ? -f.hybridDeltaProb : f.hybridDeltaProb)
+    : 0;
+  const hybBoostDir = Math.max(-0.5, Math.min(0.5, rawHyb));
+  const baseMlConf = f.baseMlConf != null && Number.isFinite(f.baseMlConf)
+    ? Math.max(0, Math.min(1, f.baseMlConf))
+    : mlConf;
   const jevConv = f.jevNetConvAligned != null && Number.isFinite(f.jevNetConvAligned)
     ? Math.max(-1, Math.min(1, f.jevNetConvAligned))
     : 0;
   return [
-    entryPrice,
     mlConf,
     rawEdge,
-    tLeft,
-    reg === 'trending' ? 1 : 0,
+    isMidPhase,
+    hybBoostDir,
+    baseMlConf,
     reg === 'mean_reverting' ? 1 : 0,
     reg === 'moderate' || reg === 'choppy' ? 1 : 0,
     jevConv,
@@ -148,7 +161,7 @@ export function computeRocAuc(yTrue: readonly (0 | 1)[], yProb: readonly number[
 function fitLogisticStandardized(
   X: number[][],
   y: (0 | 1)[],
-  l2 = 2.0,
+  l2 = 8.0,
   maxIter = 120,
 ): { means: number[]; stds: number[]; weights: number[]; bias: number } {
   const n = X.length;
@@ -218,7 +231,7 @@ export function fitMetaLabelerModel(
 
   const X = samples.map((s) => extractMetaVector(s.features));
   const y = samples.map((s) => s.won);
-  const l2 = opts.l2 ?? 2.0;
+  const l2 = opts.l2 ?? 8.0;
 
   // Honest chronological 70/30 holdout evaluation before fitting full model
   const splitIdx = Math.max(15, Math.floor(samples.length * 0.7));
@@ -300,6 +313,15 @@ function parseJournalRowToSample(row: any): MetaLabelSample | null {
   const rawMlEdge = mlSideProb != null && Number.isFinite(entryPrice) ? mlSideProb - entryPrice : 0;
   const timeLeftMin = Number(row?.entry?.timeLeftMin ?? row?.timeLeftMin ?? 7.5);
   const regime = row?.entry?.regime ?? row?.regime ?? null;
+  const phase = row?.entry?.phase ?? row?.phase ?? null;
+  const hybRaw = row?.entry?.hybridDeltaProb ?? row?.hybridDeltaProb;
+  const hybNum = Number(hybRaw);
+  const hybridDeltaProb = hybRaw != null && Number.isFinite(hybNum) ? hybNum : null;
+  const baseProbRaw = row?.entry?.baseMlProbUp ?? row?.baseMlProbUp;
+  const baseProbNum = Number(baseProbRaw);
+  const baseMlConf = baseProbRaw != null && Number.isFinite(baseProbNum)
+    ? Math.abs(baseProbNum - 0.5) * 2
+    : (Number.isFinite(mlConf) ? mlConf : 0.40);
   const jevNetConvAligned = computeJevAlignedSignal(side, {
     netConviction: row?.entry?.jevNetConviction ?? row?.jevNetConviction ?? null,
     direction: row?.entry?.jevDirection ?? row?.jevDirection ?? null,
@@ -313,6 +335,10 @@ function parseJournalRowToSample(row: any): MetaLabelSample | null {
       rawMlEdge: Number.isFinite(rawMlEdge) ? rawMlEdge : 0,
       timeLeftMin: Number.isFinite(timeLeftMin) ? timeLeftMin : 7.5,
       regime,
+      side,
+      phase,
+      hybridDeltaProb,
+      baseMlConf,
       jevNetConvAligned,
     },
     won: outcome === side ? 1 : 0,

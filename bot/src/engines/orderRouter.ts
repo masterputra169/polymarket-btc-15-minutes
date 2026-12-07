@@ -24,7 +24,18 @@ const log = createLogger('OrderRouter');
  *     Strong momentum+ML≥80% → FOK (Rule 3) — price moving away, high ML only
  *     Default                → LIMIT (Rule 7) — preferred route
  */
-export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regime, spread, btcPrice }) {
+export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regime, spread, btcPrice, atrPct = null, atrRatio = null }: {
+  bestAsk: number | null;
+  mlConf: number | null;
+  elapsedMin: number;
+  delta1m: number | null;
+  mlSide: string | null;
+  regime: string;
+  spread: number | null;
+  btcPrice: number;
+  atrPct?: number | null;
+  atrRatio?: number | null;
+}) {
   const cfg = getEffectiveOrderRouterConfig();
   const limCfg = getEffectiveLimitOrderConfig();
   if (!cfg?.enabled) return { route: 'LIMIT', reason: 'router_disabled' };
@@ -93,6 +104,16 @@ export function routeOrder({ bestAsk, mlConf, elapsedMin, delta1m, mlSide, regim
 
   const limitMlMin = cfg.limitMlThreshold ?? 0.45;
   const maxElapsedMin = limCfg?.maxElapsedMin ?? 12;
+
+  // Rule 4b: High-volatility or expanding ATR → bypass resting LIMIT (severe adverse selection) and route FOK
+  if (mlConf >= limitMlMin && bestAsk <= maxPrice) {
+    if (atrPct != null && Number.isFinite(atrPct) && atrPct >= 0.20) {
+      return { route: 'FOK', reason: `highvol_atr${atrPct.toFixed(2)}+ml${(mlConf * 100) | 0}%` };
+    }
+    if (atrRatio != null && Number.isFinite(atrRatio) && atrRatio >= 1.25) {
+      return { route: 'FOK', reason: `vol_expand_${atrRatio.toFixed(2)}x+ml${(mlConf * 100) | 0}%` };
+    }
+  }
 
   // Rule 5: Wide spread + moderate ML + in window → LIMIT (real discount potential)
   // In trending regime, skip LIMIT — limit orders don't fill during pumps

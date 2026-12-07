@@ -196,13 +196,14 @@ describe('shouldCancelToxicFlow', () => {
     expect(oppDown.reason).toContain('toxic_kalman_vel_+6.2');
 
     expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: -2.0 }).cancel).toBe(false);
+    expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: -3.2 }).cancel).toBe(true);
     expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: 8.0 }).cancel).toBe(false);
   });
 
   test('pulls on opposing flow + elevated VPIN or Kyle lambda (R2 guarded), no-op on favorable/null', () => {
-    const vpinPull = shouldCancelToxicFlow({ side: 'UP', tradeImbalance: -0.45, vpin: 0.82 });
+    const vpinPull = shouldCancelToxicFlow({ side: 'UP', tradeImbalance: -0.30, vpin: 0.72 });
     expect(vpinPull.cancel).toBe(true);
-    expect(vpinPull.reason).toContain('toxic_vpin_0.82');
+    expect(vpinPull.reason).toContain('toxic_vpin_0.72');
 
     // Favorable imbalance with high VPIN must NOT cancel
     expect(shouldCancelToxicFlow({ side: 'UP', tradeImbalance: 0.60, vpin: 0.90 }).cancel).toBe(false);

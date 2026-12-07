@@ -23,6 +23,7 @@ DEPLOY=false
 EPOCHS=1200
 TUNE_TRIALS=150
 MIN_MOVE="0.0005"
+QUANT_FLAG="--quant-features"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -31,6 +32,7 @@ while [[ $# -gt 0 ]]; do
     --tune-trials) TUNE_TRIALS="$2"; shift 2 ;;
     --epochs)    EPOCHS="$2"; shift 2 ;;
     --min-move)  MIN_MOVE="$2"; shift 2 ;;
+    --no-quant-features) QUANT_FLAG=""; shift ;;
     --deploy)    DEPLOY=true; shift ;;
     --help)
       echo "Usage: ./runTraining.sh [--days 30] [--tune] [--tune-trials 100] [--min-move 0.0005] [--deploy]"
@@ -109,7 +111,7 @@ echo ""
 
 DATA_FILE="$SCRIPT_DIR/training_data.csv"
 
-node "$SCRIPT_DIR/generateTrainingData.mts" --days $DAYS --min-move $MIN_MOVE --output "$DATA_FILE" $POLY_FLAG
+node "$SCRIPT_DIR/generateTrainingData.mts" --days $DAYS --min-move $MIN_MOVE --output "$DATA_FILE" $POLY_FLAG $QUANT_FLAG
 
 if [ ! -f "$DATA_FILE" ]; then
   echo "❌ Training data generation failed"
