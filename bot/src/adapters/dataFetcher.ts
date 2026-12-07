@@ -5,6 +5,7 @@
  */
 
 import { CONFIG } from '../config.ts';
+import { POLY_TAKER_FEE_RATE } from '../../../src/config.ts';
 import { toNumber } from '../../../src/utils.ts';
 import {
   flattenEventMarkets,
@@ -42,6 +43,37 @@ type BotOrderBookSummary = ReturnType<typeof summarizeOrderBook> & {
 
 // Re-export helpers for use in loop.js
 export { flattenEventMarkets, pickLatestLiveMarket, summarizeOrderBook };
+
+let lastWarnedFeeKey: string | null = null;
+
+/** Reset Gamma fee-drift warning deduplication state (tests only). */
+export function _resetFeeDriftWarnForTest(): void {
+  lastWarnedFeeKey = null;
+}
+
+/**
+ * Inspect Gamma `feeSchedule.rate` and warn once per `slug:rate` when Polymarket's
+ * live fee schedule diverges from `POLY_TAKER_FEE_RATE`.
+ */
+export function checkGammaFeeScheduleDrift(
+  market: { slug?: unknown; feesEnabled?: unknown; feeType?: unknown; feeSchedule?: unknown; [key: string]: unknown } | null | undefined,
+  warn: (msg: string) => void = (msg) => log.warn?.(msg),
+): number | null {
+  if (!market || market.feesEnabled === false) return null;
+  const rawRate = (market.feeSchedule as { rate?: unknown } | null | undefined)?.rate;
+  const rate = typeof rawRate === 'number' || typeof rawRate === 'string' ? Number(rawRate) : NaN;
+  if (!Number.isFinite(rate) || rate < 0) return null;
+  if (Math.abs(rate - POLY_TAKER_FEE_RATE) > 1e-6) {
+    const slug = String(market.slug ?? '');
+    const key = `${slug}:${rate}`;
+    if (key !== lastWarnedFeeKey) {
+      lastWarnedFeeKey = key;
+      const feeType = market.feeType ? String(market.feeType) : 'unknown';
+      warn(`Gamma feeSchedule drift on ${slug || 'market'}: live rate=${rate} (${feeType}) vs configured POLY_TAKER_FEE_RATE=${POLY_TAKER_FEE_RATE}`);
+    }
+  }
+  return rate;
+}
 
 /**
  * Fetch klines (candlestick data) from Binance.
@@ -108,6 +140,7 @@ export async function fetchPolymarketSnapshot() {
     const market = pickLatestLiveMarket(markets);
 
     if (!market) return { ok: false, reason: 'market_not_found' };
+    checkGammaFeeScheduleDrift(market);
 
     // Find the parent event to extract eventMetadata (contains priceToBeat for current market).
     // Event slug matches market slug for Polymarket 15m BTC up/down series.

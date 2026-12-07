@@ -29,7 +29,7 @@ vi.mock('../../config.ts', () => ({
     Number.isFinite(price) && price > 0 && price < 1 ? 0.072 * price * (1 - price) : 0
   ),
   polyTakerFeePerShare: (price: number) => (
-    Number.isFinite(price) && price > 0 && price < 1 ? 0.07 * price * (1 - price) : 0
+    Number.isFinite(price) && price > 0 && price < 1 ? 0.05 * price * (1 - price) : 0
   ),
 }));
 
@@ -130,15 +130,15 @@ describe('gate conditions', () => {
 
 describe('Kelly formula', () => {
   it('computes correct raw Kelly', () => {
-    // taker fee at 0.50 = 0.07 × 0.25 = 0.0175/share; b = (1 - 0.5 - 0.0175) / (0.5 + 0.0175) = 0.93237
-    // then × (1 - 0.015 spread - 0.005 slippage) = 0.91372
+    // taker fee at 0.50 = 0.05 × 0.25 = 0.0125/share; b = (1 - 0.5 - 0.0125) / (0.5 + 0.0125) = 0.95122
+    // then × (1 - 0.015 spread - 0.005 slippage) = 0.93220
     // p = 0.65, q = 0.35
-    // rawKelly = (0.91372 * 0.65 - 0.35) / 0.91372 = 0.2670
+    // rawKelly = (0.93220 * 0.65 - 0.35) / 0.93220 = 0.2745
     const result = computeBetSizing(makeParams({
       ensembleProb: 0.65,
       marketPrice: 0.50,
     }));
-    expect(result.rawKelly).toBeCloseTo(0.2670, 4);
+    expect(result.rawKelly).toBeCloseTo(0.2745, 4);
   });
 
   it('negative Kelly → noBet (no positive edge)', () => {
@@ -155,15 +155,15 @@ describe('Kelly formula', () => {
   });
 
   it('Kelly with low price (high payout ratio)', () => {
-    // taker fee at 0.20 = 0.07 × 0.16 = 0.0112/share; b = 0.7888 / 0.2112 × 0.98 = 3.66015
+    // taker fee at 0.20 = 0.05 × 0.16 = 0.008/share; b = 0.792 / 0.208 × 0.98 = 3.73154
     // p = 0.30, q = 0.70
-    // rawKelly = (3.66015 * 0.30 - 0.70) / 3.66015 = 0.1088
+    // rawKelly = (3.73154 * 0.30 - 0.70) / 3.73154 = 0.1124
     const result = computeBetSizing(makeParams({
       ensembleProb: 0.30,
       marketPrice: 0.20,
       edge: 0.10,
     }));
-    expect(result.rawKelly).toBeCloseTo(0.1088, 3);
+    expect(result.rawKelly).toBeCloseTo(0.1124, 3);
   });
 });
 
@@ -409,14 +409,14 @@ describe('risk level', () => {
 
 describe('expected value', () => {
   it('EV = b*p - q (rounded)', () => {
-    // b = 0.91372 (taker fee + default spread + slippage), p=0.65, q=0.35
-    // EV = 0.91372*0.65 - 0.35 = 0.2439, rounded to 0.24
+    // b = 0.93220 (taker fee 0.05 + default spread + slippage), p=0.65, q=0.35
+    // EV = 0.93220*0.65 - 0.35 = 0.2559, rounded to 0.26
     const result = computeBetSizing(makeParams({
       ensembleProb: 0.65,
       marketPrice: 0.50,
     }));
     if (result.shouldBet) {
-      expect(result.expectedValue).toBeCloseTo(0.24, 2);
+      expect(result.expectedValue).toBeCloseTo(0.26, 2);
     }
   });
 });

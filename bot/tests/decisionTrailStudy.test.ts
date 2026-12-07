@@ -171,8 +171,8 @@ describe('one trade per market', () => {
 });
 
 describe('settlement math', () => {
-  it('breakeven at 60c is 61.68%: the price plus the 1.68c taker fee, win or lose', () => {
-    expect(breakevenWinRate(0.6)).toBeCloseTo(0.6168, 6);
+  it('breakeven at 60c is 61.20%: the price plus the 1.20c taker fee, win or lose', () => {
+    expect(breakevenWinRate(0.6)).toBeCloseTo(0.612, 6);
   });
 
   it('agrees with the bot’s own breakeven (solved from computeSettlementPnl)', () => {
@@ -186,9 +186,9 @@ describe('settlement math', () => {
       const w = breakevenWinRate(c);
       expect(w * pnlPerDollar(c, true) + (1 - w) * pnlPerDollar(c, false)).toBeCloseTo(0, 12);
     }
-    // $1 at 50c = 2 shares, fee 2 × 0.07 × 0.25 = 0.035
-    expect(winPnlPerDollar(0.5)).toBeCloseTo(1 - 0.035, 12);
-    expect(pnlPerDollar(0.5, false)).toBeCloseTo(-1.035, 12);
+    // $1 at 50c = 2 shares, fee 2 × 0.05 × 0.25 = 0.025
+    expect(winPnlPerDollar(0.5)).toBeCloseTo(1 - 0.025, 12);
+    expect(pnlPerDollar(0.5, false)).toBeCloseTo(-1.025, 12);
   });
 
   it('prices a simulated entry at the side price plus slippage, capped at 99c', () => {

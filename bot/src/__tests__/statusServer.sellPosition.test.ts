@@ -60,9 +60,9 @@ describe('sellPosition RPC', () => {
   test('selling the tracked token in full settles the position, net of entry and exit fees', async () => {
     const r = await rpc({ type: 'sellPosition', tokenId: 'tok-mine', size: 10, price: 0.25 });
     expect(r.ok).toBe(true);
-    // 10 shares @ 0.25 → exit taker fee 10×0.07×0.25×0.75 = 0.13125 (5 dp).
-    expect(tracker.settleTradeEarlyExit).toHaveBeenCalledWith(2.5, 0.13125);
-    expect(tracker.earlyExitPnl).toHaveBeenCalledWith(expect.anything(), 2.5, 0.13125);
+    // 10 shares @ 0.25 → exit taker fee 10×0.05×0.25×0.75 = 0.09375 (5 dp).
+    expect(tracker.settleTradeEarlyExit).toHaveBeenCalledWith(2.5, 0.09375);
+    expect(tracker.earlyExitPnl).toHaveBeenCalledWith(expect.anything(), 2.5, 0.09375);
     expect(journal.writeJournalEntry).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'CUT_LOSS' }));
     expect(tracker.releaseSellLock).toHaveBeenCalled();
   });
@@ -74,8 +74,8 @@ describe('sellPosition RPC', () => {
     });
     try {
       await rpc({ type: 'sellPosition', tokenId: 'tok-mine', size: 10, price: 0.25 });
-      // 6 USDC / 10 shares = 0.60, not the 0.25 limit. Fee = 10×0.07×0.60×0.40 = 0.168.
-      expect(tracker.settleTradeEarlyExit).toHaveBeenCalledWith(6, 0.168);
+      // 6 USDC / 10 shares = 0.60, not the 0.25 limit. Fee = 10×0.05×0.60×0.40 = 0.12.
+      expect(tracker.settleTradeEarlyExit).toHaveBeenCalledWith(6, 0.12);
     } finally {
       registerPositionManager({ getPositions: () => [], closePosition: async () => ({ takingAmount: '2.5' }) });
     }
@@ -90,8 +90,8 @@ describe('sellPosition RPC', () => {
   test('a real partial sell of the tracked token keeps the rest of the position', async () => {
     const r = await rpc({ type: 'sellPosition', tokenId: 'tok-mine', size: 4, price: 0.25 });
     expect(r.ok).toBe(true);
-    // 2.5 USDC / 4 shares = 0.625 -> exit taker fee = 4*0.07*0.625*0.375 = 0.06563 (5 dp).
-    expect(tracker.partialExit).toHaveBeenCalledWith(4, 2.5, 0.06563);
+    // 2.5 USDC / 4 shares = 0.625 -> exit taker fee = 4*0.05*0.625*0.375 = 0.04688 (5 dp).
+    expect(tracker.partialExit).toHaveBeenCalledWith(4, 2.5, 0.04688);
     expect(tracker.settleTradeEarlyExit).not.toHaveBeenCalled();
   });
 

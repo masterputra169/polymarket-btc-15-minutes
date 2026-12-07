@@ -220,7 +220,7 @@ export function entryPrice(line: Pick<TrailLine, 'sd' | 'pu' | 'pd'>, slip = DEF
 }
 
 /**
- * Taker fee per $1 staked at `c`: 1/c shares × 0.07·c·(1−c) = 0.07·(1−c), paid at
+ * Taker fee per $1 staked at `c`: polyTakerFeePerShare(c) / c, paid at
  * match whether the trade wins or loses (CLOB V2; engines/settlementMath.ts).
  */
 export function feePerDollar(c: number): number {
@@ -238,7 +238,7 @@ export function pnlPerDollar(c: number, won: boolean): number {
 
 /**
  * Win rate at which a position bought at `c` has zero expected value: the taker
- * fee is owed win or lose, so c + 0.07·c·(1−c). Until 2026-09-26 this was
+ * fee is owed win or lose, so c + polyTakerFeePerShare(c). Until 2026-09-26 this was
  * c / ((1−c)(1−r) + c), the fee-on-profit model, 1.0-1.3pp too low.
  */
 export function breakevenWinRate(c: number): number {

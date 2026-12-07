@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-07 — Polymarket Fee Schedule Alignment (`0.07 -> 0.05`) + Gamma Drift Watcher + API/SDK Audit
+
+- **Live Gamma Fee Verification (`crypto_btc_5m_15m_fees`):** Probed live `btc-updown-15m-1796655600` on `gamma-api.polymarket.com` and confirmed Polymarket reduced BTC 5m/15m taker fee coefficient from `0.07` to **`0.05`** (`feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 }`, max `1.25c`/share at `50c`, `1.20c`/share at `60c`; breakeven at `60c` moves `61.68% -> 61.20%`).
+- **Fee Model Update (`src/config.ts`, `settlementMath.ts`, `arbitrage.ts`, `breakevenMargin.ts`, `edge.ts`, `asymmetricBet.ts`, `positionTracker.ts`, `journalReconciler.ts`, `decisionTrailCore.mts`):** Updated `POLY_TAKER_FEE_RATE` from `0.07` to **`0.05`** across shared config, P&L, breakeven, edge, Kelly, arbitrage, and test suites (`settlementMath.test.ts`, `arbitrage.fee.test.ts`, `makerFillGate.test.ts`, `breakevenMargin.test.ts`, `positionTracker.test.ts`, `positionTracker.earlyExitPnl.test.ts`, `statusServer.sellPosition.test.ts`, `decisionTrailStudy.test.ts`, `edge.test.ts`, `asymmetricBet.test.ts`).
+- **Gamma `feeSchedule.rate` Drift Watcher (`bot/src/adapters/dataFetcher.ts` + `feeScheduleDrift.test.ts`):** Added `checkGammaFeeScheduleDrift()` on every `fetchPolymarketSnapshot()` poll to warn once per `slug:rate` if Polymarket changes live `feeSchedule.rate` away from `POLY_TAKER_FEE_RATE`.
+- **Polymarket Dec 14, 2026 Breaking Change & SDK Audit (`bot/package.json`, `bot/src/trading/clobV2Config.ts`, `clobClient.ts`):** Verified `getOpenOrders()` is called without single-token `asset_id` filtering (safe for the Dec 14 `400 "asset_id requires market"` rule), `associate_trades` is unused, PolyBolt (`wss://ws-live-v2.polymarket.com/ws`) is active, and `@polymarket/clob-client-v2` remains intentionally pinned at `1.2.0` due to the `skipSettlementWait` private hook override in `clobV2Config.ts`.
+
 ## 2026-12-07 — Bot Upgrades from Nautilus L2 Replay + Pre-Deploy L2 Verification
 
 - **4 Applied Production Improvements (from `analysis/2026-12-07/nautilus-backtest.md`):**

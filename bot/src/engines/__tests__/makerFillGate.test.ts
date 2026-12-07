@@ -14,9 +14,9 @@ import {
 
 describe('feeAdjustedEdge', () => {
   test('subtracts CLOB V2 taker fee at 60c', () => {
-    // fee/share = 0.07 * 0.6 * 0.4 = 0.0168
+    // fee/share = 0.05 * 0.6 * 0.4 = 0.012
     const edge = feeAdjustedEdge(0.70, 0.60);
-    expect(edge).toBeCloseTo(0.70 - 0.60 - 0.0168, 5);
+    expect(edge).toBeCloseTo(0.70 - 0.60 - 0.012, 5);
   });
 
   test('null on bad inputs', () => {

@@ -7,7 +7,7 @@
 
 import { polyTakerFeePerShare } from '../../../src/config.ts';
 
-/** Fee per share when the entry price is unusable: 2c, above the 1.75c maximum at 50c. */
+/** Fee per share when the entry price is unusable: 2c, above the 1.25c maximum at 50c. */
 const FALLBACK_FEE_PER_SHARE = 0.02;
 
 /**
@@ -36,8 +36,8 @@ export const CRYPTO_MAKER_REBATE_SHARE = 0.20;
 
 /**
  * Taker fee on a fill of `shares` at `price`, in dollars, rounded to 0.00001:
- * shares × 0.07 × p × (1 − p) (CLOB V2 `crypto_fees_v2`). Charged at match on
- * every taker fill, win or lose. 2c a share when the price is unusable.
+ * shares × POLY_TAKER_FEE_RATE × p × (1 − p) (`crypto_btc_5m_15m_fees`, 0.05).
+ * Charged at match on every taker fill, win or lose; 2c/share fallback if unusable.
  */
 export function takerFee(shares: number, price: number | null | undefined): number {
   if (!Number.isFinite(shares) || shares <= 0) return 0;

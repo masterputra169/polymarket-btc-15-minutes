@@ -158,7 +158,7 @@ describe('softening forward test', () => {
   });
 
   test('evaluateEdgeTripwire trips only when n >= minTrades and verdict is below_breakeven', () => {
-    const losingRows = Array.from({ length: 100 }, (_, i) => row(i, i < 52)); // 52% WR @ 60c (BE ~61.7%)
+    const losingRows = Array.from({ length: 100 }, (_, i) => row(i, i < 50)); // 50% WR @ 60c (BE ~61.2%)
     const s = buildEvaluation(losingRows, SINCE, NOW, 150);
     expect(s.verdict).toBe('below_breakeven');
     expect(evaluateEdgeTripwire(s, 120).tripped).toBe(false);

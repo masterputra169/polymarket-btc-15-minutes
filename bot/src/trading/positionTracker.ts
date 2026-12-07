@@ -23,7 +23,7 @@ const roundMoney = (n) => Math.round(n * 100) / 100;
 const roundPct = (n) => Math.round(n * 100) / 100;
 
 /**
- * Entry fee of the open position. Taker fills pay shares × 0.07 × p × (1 − p)
+ * Entry fee of the open position. Taker fills pay shares × rate × p × (1 − p)
  * at match, win or lose (settlementMath.takerFee). Maker fills (resting GTD /
  * simulated JOIN) pay 0. Booked when the position closes so bankroll, journal
  * P&L and breakevenMargin all see the same number.

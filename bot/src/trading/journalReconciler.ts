@@ -799,7 +799,7 @@ async function buildVerifiedEntry(conditionId, marketTrades, localTrades) {
     const price = parseFloat(t.price) || 0;
     const size = parseFloat(t.size) || 0;
     // V2 charges the fee at match; fee_rate_bps on the order is not that amount.
-    // price×size is gross. Makers pay 0; takers pay shares×0.07×p×(1−p) once.
+    // price×size is gross. Makers pay 0; takers pay takerFee(size, price) once.
     const feeBps = parseFloat(t.fee_rate_bps) || 0;
     const isBuy = t.side === 'BUY';
     const notional = fillCashNotional({ side: t.side, size, price, traderSide: t.trader_side });

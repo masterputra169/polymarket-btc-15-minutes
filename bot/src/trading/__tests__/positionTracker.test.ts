@@ -165,17 +165,17 @@ describe('settleTrade', () => {
 
   it('on WIN: adds $1/share minus the taker entry fee to bankroll', () => {
     // cost = 4.00, win pays $1/share * 10 = $10
-    // taker fee = 10 × 0.07 × 0.40 × 0.60 = 0.168 -> 0.17, payout = 9.83
-    // bankroll: 96 + 9.83 = 105.83
+    // taker fee = 10 × 0.05 × 0.40 × 0.60 = 0.12, payout = 9.88
+    // bankroll: 96 + 9.88 = 105.88
     const result = settleTrade(true);
     expect(result).toBe(true);
-    expect(getBankroll()).toBeCloseTo(105.83, 2);
+    expect(getBankroll()).toBeCloseTo(105.88, 2);
   });
 
   it('on LOSS: the cost is gone and the entry fee is still owed', () => {
     settleTrade(false);
-    // bankroll: 96 (cost already deducted) - 0.17 fee = 95.83
-    expect(getBankroll()).toBeCloseTo(95.83, 2);
+    // bankroll: 96 (cost already deducted) - 0.12 fee = 95.88
+    expect(getBankroll()).toBeCloseTo(95.88, 2);
   });
 
   it('increments wins on WIN', () => {
@@ -239,8 +239,8 @@ describe('settleTradeEarlyExit', () => {
 
   it('adds recovered USDC to bankroll', () => {
     settleTradeEarlyExit(3.00);
-    // bankroll: 96 + 3 recovered - 0.17 entry fee = 98.83
-    expect(getBankroll()).toBeCloseTo(98.83, 2);
+    // bankroll: 96 + 3 recovered - 0.12 entry fee = 98.88
+    expect(getBankroll()).toBeCloseTo(98.88, 2);
   });
 
   it('counts as loss when recovered < cost', () => {
@@ -434,8 +434,8 @@ describe('getDrawdownPct', () => {
   it('returns correct drawdown after loss', () => {
     recordTrade({ side: 'UP', tokenId: 't1', price: 0.50, size: 20, marketSlug: 's' });
     settleTrade(false);
-    // bankroll = 90 - 0.35 fee (20 × 0.07 × 0.25) = 89.65, peak = 100
-    expect(getDrawdownPct()).toBeCloseTo(10.35, 1);
+    // bankroll = 90 - 0.25 fee (20 × 0.05 × 0.25) = 89.75, peak = 100
+    expect(getDrawdownPct()).toBeCloseTo(10.25, 1);
   });
 
   it('handles peak=0', () => {
@@ -546,14 +546,14 @@ describe('partialExit', () => {
 
   it('adds recovered USDC to bankroll, less the entry fee of the shares sold', () => {
     partialExit(5, 2.50);
-    // 96 + 2.50 - 0.08 (5 × 0.07 × 0.40 × 0.60 = 0.084)
-    expect(getBankroll()).toBeCloseTo(98.42, 2);
+    // 96 + 2.50 - 0.06 (5 × 0.05 × 0.40 × 0.60 = 0.06)
+    expect(getBankroll()).toBeCloseTo(98.44, 2);
   });
 
   it('delegates to full exit when selling all', () => {
     partialExit(10, 3.00);
     expect(getCurrentPosition()).toBeNull();
-    expect(getBankroll()).toBeCloseTo(98.83, 2);
+    expect(getBankroll()).toBeCloseTo(98.88, 2);
   });
 
   it('returns false on settled position', () => {
@@ -623,8 +623,8 @@ describe('ARB settlement', () => {
     recordArbTrade({ upCost: 4.60, downCost: 5.10, shares: 10, marketSlug: 'arb-1' });
     // cost = 9.70, bankroll = 90.30
     settleTrade(true);
-    // UP 10 @ 0.46 → 0.17388; DOWN 10 @ 0.51 → 0.17493; sum 0.34881 → 0.35
-    // payout = 10 - 0.35 = 9.65, bankroll = 90.30 + 9.65 = 99.95
-    expect(getBankroll()).toBeCloseTo(99.95, 2);
+    // UP 10 @ 0.46 → 0.1242; DOWN 10 @ 0.51 → 0.12495; sum 0.24915 → 0.25
+    // payout = 10 - 0.25 = 9.75, bankroll = 90.30 + 9.75 = 100.05
+    expect(getBankroll()).toBeCloseTo(100.05, 2);
   });
 });

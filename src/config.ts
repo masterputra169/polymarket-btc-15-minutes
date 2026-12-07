@@ -70,16 +70,16 @@ export function polyFeeRate(price: number): number {
 }
 
 /**
- * Polymarket taker fee rate, CLOB V2 schedule `crypto_fees_v2` (Gamma
- * `feeSchedule: {rate: 0.07, exponent: 1, takerOnly: true, rebateRate: 0.2}`,
- * read from a live BTC 15m market 2026-09-26; docs.polymarket.com/trading/fees).
+ * Polymarket taker fee rate for BTC 5m/15m markets: `crypto_btc_5m_15m_fees`
+ * (`feeSchedule: {rate: 0.05, exponent: 1, takerOnly: true, rebateRate: 0.2}`,
+ * live verified against Gamma on 2026-12-07; docs.polymarket.com/trading/fees).
  */
-export const POLY_TAKER_FEE_RATE = 0.07;
+export const POLY_TAKER_FEE_RATE = 0.05;
 
 /**
  * Taker fee per share traded, in dollars: rate × p × (1 − p), charged at match on
- * every taker fill — the losing trades too — and never to makers. At 60c that is
- * 1.68c a share, 2.8% of the notional.
+ * every taker fill — the losing trades too — and never to makers. At 50c that is
+ * 1.25c a share (max); at 60c it is 1.20c a share (2.0% of the notional).
  *
  * Settlement, bankroll, breakeven, the edge (edge.ts), Kelly (asymmetricBet.ts)
  * and arbitrage all use this. polyFeeRate() above is the older model — a rate on

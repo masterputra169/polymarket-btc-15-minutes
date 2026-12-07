@@ -14,9 +14,9 @@
  * History, because the fee model has been wrong once in each direction: on
  * 2026-09-22 an analysis used "breakeven = p + fee(p)" (the fee on the stake)
  * and this module replaced it with the bot's model of the day, a fee on the
- * winning profit only — 1.0-1.3pp lower. The CLOB V2 docs (checked 2026-09-26)
- * settle it: the taker pays shares × 0.07 × p × (1 − p) at match, win or lose,
- * so breakeven is p + 0.07·p·(1 − p) — the stake-side formula was the right one.
+ * winning profit only — 1.0-1.3pp lower. CLOB V2 charges the taker fee at
+ * match, win or lose: shares × rate × p × (1 − p) (rate = 0.05 on BTC 5m/15m since
+ * Nov 20, 2026; was 0.07 previously), so breakeven is p + rate·p·(1 − p).
  */
 
 import { computeSettlementPnl } from '../engines/settlementMath.ts';

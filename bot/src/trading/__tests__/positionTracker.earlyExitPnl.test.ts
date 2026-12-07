@@ -26,9 +26,9 @@ describe('earlyExitPnl', () => {
     const before = getBankroll(); // 94 after the $6 cost
     const pnl = earlyExitPnl(pos, 2);
     expect(settleTradeEarlyExit(2)).toBe(true);
-    // 2 recovered − 6 cost − taker fee (10 × 0.07 × 0.6 × 0.4 = 0.168 → $0.17)
-    expect(pnl).toBe(-4.17);
-    expect(getBankroll()).toBeCloseTo(before + 2 - 0.17, 2);
+    // 2 recovered − 6 cost − taker fee (10 × 0.05 × 0.6 × 0.4 = 0.12)
+    expect(pnl).toBe(-4.12);
+    expect(getBankroll()).toBeCloseTo(before + 2 - 0.12, 2);
   });
 
   it('treats a negative or missing recovery as zero', () => {
@@ -41,10 +41,10 @@ describe('earlyExitPnl', () => {
     recordTrade({ side: 'UP', tokenId: 't', price: 0.6, size: 10, marketSlug: 'm', orderId: null });
     const pos = getCurrentPosition();
     const before = getBankroll(); // 94 after the $6 cost
-    // entry fee 0.17, exit fee 0.17
-    expect(earlyExitPnl(pos, 2, 0.17)).toBe(-4.34);
+    // entry fee 0.12, exit fee 0.17
+    expect(earlyExitPnl(pos, 2, 0.17)).toBe(-4.29);
     expect(settleTradeEarlyExit(2, 0.17)).toBe(true);
-    expect(getBankroll()).toBeCloseTo(before + 2 - 0.17 - 0.17, 2);
+    expect(getBankroll()).toBeCloseTo(before + 2 - 0.12 - 0.17, 2);
   });
 
   it('partialExit guards NaN/non-positive inputs and subtracts exitFee', () => {
@@ -56,9 +56,9 @@ describe('earlyExitPnl', () => {
     expect(partialExit(4, Number.NaN)).toBe(false);
     expect(getBankroll()).toBe(before);
 
-    // Sell 4 shares for $3 with $0.05 exitFee; entry fee portion on 4@0.60 = 0.0672
+    // Sell 4 shares for $3 with $0.05 exitFee; entry fee portion on 4@0.60 = 0.048
     expect(partialExit(4, 3, 0.05)).toBe(true);
     expect(getCurrentPosition()?.size).toBe(6);
-    expect(getBankroll()).toBeCloseTo(before + 3 - 0.0672 - 0.05, 2);
+    expect(getBankroll()).toBeCloseTo(before + 3 - 0.048 - 0.05, 2);
   });
 });

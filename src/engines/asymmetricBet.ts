@@ -163,7 +163,7 @@ export function computeBetSizing({
 
   // ── Kelly Criterion ──
   // Net odds after the taker fee: a share costs price + fee (CLOB V2 charges
-  // 0.07·p·(1−p) a share at match, win or lose) and pays $1, so
+  // polyTakerFeePerShare(p) at match, win or lose) and pays $1, so
   // b = (1 − price − fee) / (price + fee).
   const takerFee = polyTakerFeePerShare(marketPrice);
   const feeB = (1 - marketPrice - takerFee) / (marketPrice + takerFee);

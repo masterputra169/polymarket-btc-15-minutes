@@ -61,8 +61,7 @@ export function computeEdge({ modelUp, modelDown, marketYes, marketNo, orderbook
   const spreadPenaltyDown = hasBookDown ? 0 : (Number.isFinite(rawSpreadDown) ? rawSpreadDown * 0.5 : DEFAULT_SPREAD_PENALTY);
 
   // Subtract the taker fee, per share and in probability units: CLOB V2 charges
-  // 0.07 × p × (1 − p) a share at match, win or lose (1.68c at 60c). Until
-  // 2026-09-26 this was 0.072·p·(1−p) of the profit only — about 1pp less edge.
+  // rate × p × (1 − p) a share at match, win or lose (1.20c at 60c for 0.05 BTC 15m rate).
   const feeAdjUp = effectiveUp != null && Number.isFinite(effectiveUp) ? polyTakerFeePerShare(effectiveUp) : 0;
   const feeAdjDown = effectiveDown != null && Number.isFinite(effectiveDown) ? polyTakerFeePerShare(effectiveDown) : 0;
 

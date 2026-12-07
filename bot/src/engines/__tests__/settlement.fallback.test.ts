@@ -64,7 +64,7 @@ describe('price_fallback settlement', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(actions.writeJournalEntry).toHaveBeenCalledWith(expect.objectContaining({
-      outcome: 'LOSS', pnl: -1.28, // fee 0.03281, cent-rounded P&L still -1.28
+      outcome: 'LOSS', pnl: -1.27, // 2 × 0.05 × 0.625 × 0.375 = 0.02344, cent-rounded -1.27
       exitData: expect.objectContaining({ outcome: 'DOWN', source: 'price_fallback' }),
     }));
     expect(actions.onFallbackSettled).toHaveBeenCalledWith({ marketSlug: SLUG, conditionId: COND });
@@ -105,7 +105,7 @@ describe('stale position (restart with a leftover position, no PTB)', () => {
       deps, actions, { signal: ac.signal });
 
     expect(actions.writeJournalEntry).toHaveBeenCalledWith(expect.objectContaining({
-      outcome: 'LOSS', pnl: -1.28, // fee 0.03281, cent-rounded P&L still -1.28
+      outcome: 'LOSS', pnl: -1.27, // 2 × 0.05 × 0.625 × 0.375 = 0.02344, cent-rounded -1.27
       exitData: expect.objectContaining({ source: 'unknown', staleRecovery: true }),
     }));
     expect(actions.onFallbackSettled).toHaveBeenCalledWith({ marketSlug: SLUG, conditionId: COND });

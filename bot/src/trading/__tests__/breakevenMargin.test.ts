@@ -41,14 +41,14 @@ describe('breakevenWinRate', () => {
     }
   });
 
-  test('equals p + 0.07·p·(1 − p): the taker pays the fee per share, win or lose', () => {
+  test('equals p + 0.05·p·(1 − p): the taker pays the fee per share, win or lose', () => {
     for (const p of [0.55, 0.632, 0.70, 0.78]) {
       expect(breakevenWinRate(p)!).toBeCloseTo(p + polyTakerFeePerShare(p), 6);
     }
   });
 
-  test('a 63.2c entry needs 64.8%, not the 63.6% the fee-on-profit model claimed', () => {
-    expect(breakevenWinRate(0.632)!).toBeCloseTo(0.6483, 3);
+  test('a 63.2c entry needs 64.4%, not the 63.6% the fee-on-profit model claimed', () => {
+    expect(breakevenWinRate(0.632)!).toBeCloseTo(0.6436, 3);
   });
 
   test('unusable prices return null rather than a plausible-looking number', () => {
@@ -60,7 +60,7 @@ describe('breakevenWinRate', () => {
 
 describe('summarizeMargin', () => {
   test('counts wins and losses and reports the margin over breakeven', () => {
-    // 10 trades at 60c, 7 wins. Breakeven at 60c is 60% + 1.68c fee = 61.68%, so +8.3pp.
+    // 10 trades at 60c, 7 wins. Breakeven at 60c is 60% + 1.20c fee = 61.20%, so +8.8pp.
     const rows = [
       ...Array.from({ length: 7 }, () => row(0.60, 'WIN', 0.39)),
       ...Array.from({ length: 3 }, () => row(0.60, 'LOSS', -0.60)),
@@ -71,8 +71,8 @@ describe('summarizeMargin', () => {
     expect(s.losses).toBe(3);
     expect(s.winRatePct).toBeCloseTo(70, 6);
     expect(s.avgEntryPrice).toBeCloseTo(0.60, 6);
-    expect(s.breakevenPct).toBeCloseTo(61.68, 1);
-    expect(s.marginPp).toBeCloseTo(70 - 61.68, 1);
+    expect(s.breakevenPct).toBeCloseTo(61.20, 1);
+    expect(s.marginPp).toBeCloseTo(70 - 61.20, 1);
     expect(s.bayesianWinRatePct).toBeCloseTo(63.33, 1); // (12+7)/(20+10) = 19/30 = 63.33%
     expect(s.zScore).toBeDefined();
     expect(typeof s.isStatisticallySignificant).toBe('boolean');
