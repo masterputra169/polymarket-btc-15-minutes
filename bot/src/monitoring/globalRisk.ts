@@ -21,7 +21,9 @@ import { fetchFredSnapshot } from './fredClient.ts';
 import type { FredSnapshot } from './fredClient.ts';
 
 const log = createLogger('GlobalRisk');
-const DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data');
+const DATA_DIR = process.env.BOT_DATA_DIR
+  ? resolve(process.env.BOT_DATA_DIR)
+  : (BOT_CONFIG?.dataDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data'));
 const FILE = resolve(DATA_DIR, 'global_risk.jsonl');
 const MAX_BYTES = 2 * 1024 * 1024;
 const REFRESH_MS = 5 * 60_000;

@@ -6,12 +6,15 @@
  */
 
 import { WebSocket, type RawData } from 'ws';
+import { CONFIG, ACTIVE_ASSET_PROFILE } from '../config.ts';
 import { createLogger } from '../logger.ts';
 
 const log = createLogger('BinanceWS');
 
 // stream.binance.com blocked in some regions — vision domain works
-const WS_URL = 'wss://data-stream.binance.vision/stream?streams=btcusdt@bookTicker/btcusdt@kline_1m';
+const STREAM_SYMBOL = CONFIG.symbol.toLowerCase();
+const WS_URL = `wss://data-stream.binance.vision/stream?streams=${STREAM_SYMBOL}@bookTicker/${STREAM_SYM_KL()}`;
+function STREAM_SYM_KL(): string { return `${STREAM_SYMBOL}@kline_1m`; }
 const HEARTBEAT_DEAD_MS = 20_000;
 const HEARTBEAT_CHECK_MS = 5_000;
 const RECONNECT_MAX_MS = 10_000;
@@ -189,7 +192,9 @@ export function ingestBinanceMessage(raw: RawData | string, now = Date.now()): v
     if (payload.e !== 'kline' && payload.b != null && payload.a != null) {
       const bid = Number(payload.b);
       const ask = Number(payload.a);
-      if (Number.isFinite(bid) && Number.isFinite(ask) && bid > 10_000 && ask >= bid && ask < 500_000) {
+      const minPx = ACTIVE_ASSET_PROFILE.minReasonablePrice;
+      const maxPx = ACTIVE_ASSET_PROFILE.maxReasonablePrice;
+      if (Number.isFinite(bid) && Number.isFinite(ask) && bid > minPx && ask >= bid && ask < maxPx) {
         const mid = (bid + ask) / 2;
         const changed = mid !== _price;
         _prevPrice = _price;
@@ -213,9 +218,11 @@ export function ingestBinanceMessage(raw: RawData | string, now = Date.now()): v
       const volume = Number(k.v);
       const closeTime = Number(k.T);
       const takerBuyVolume = Number(k.V);
+      const minPx = ACTIVE_ASSET_PROFILE.minReasonablePrice;
+      const maxPx = ACTIVE_ASSET_PROFILE.maxReasonablePrice;
       if (
         Number.isFinite(openTime) && Number.isFinite(closeTime) &&
-        open > 10_000 && close > 10_000 && close < 500_000 &&
+        open > minPx && close > minPx && close < maxPx &&
         Number.isFinite(high) && Number.isFinite(low) && high >= low &&
         Number.isFinite(volume) && volume >= 0 &&
         Number.isFinite(takerBuyVolume) && takerBuyVolume >= 0
@@ -229,7 +236,7 @@ export function ingestBinanceMessage(raw: RawData | string, now = Date.now()): v
 
     if (payload.c != null && payload.e !== 'kline') {
       const p = Number(payload.c);
-      if (Number.isFinite(p) && p > 10_000 && p < 500_000) {
+      if (Number.isFinite(p) && p > ACTIVE_ASSET_PROFILE.minReasonablePrice && p < ACTIVE_ASSET_PROFILE.maxReasonablePrice) {
         const changed = p !== _price;
         _prevPrice = _price;
         _price = p;

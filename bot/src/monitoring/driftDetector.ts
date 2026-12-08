@@ -42,8 +42,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const log = createLogger('DriftDetect');
 
 // ── Paths ──
-const DATA_DIR = resolve(__dirname, '..', '..', 'data');
-const ML_DIR   = resolve(__dirname, '..', '..', '..', 'public', 'ml');
+const DATA_DIR = process.env.BOT_DATA_DIR
+  ? resolve(process.env.BOT_DATA_DIR)
+  : (BOT_CONFIG?.dataDir ?? resolve(__dirname, '..', '..', 'data'));
+const ML_DIR   = process.env.ML_MODEL_DIR ? resolve(process.env.ML_MODEL_DIR) : resolve(__dirname, '..', '..', '..', 'public', 'ml');
 const ROOT     = resolve(__dirname, '..', '..', '..');
 const DRIFT_LOG     = resolve(DATA_DIR, 'drift_log.jsonl');
 const DRIFT_STATE   = resolve(DATA_DIR, 'drift_state.json');

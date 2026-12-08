@@ -4,6 +4,7 @@
  */
 
 import { WebSocket, type RawData } from 'ws';
+import { ACTIVE_ASSET_PROFILE } from '../config.ts';
 import { createLogger } from '../logger.ts';
 
 const log = createLogger('CoinbaseWS');
@@ -45,9 +46,11 @@ export function ingestCoinbaseMessage(raw: RawData | string, now = Date.now()): 
     const last = Number(parsed.price);
 
     let px: number | null = null;
-    if (Number.isFinite(bid) && Number.isFinite(ask) && bid > 10_000 && ask >= bid && ask < 500_000) {
+    const minPx = ACTIVE_ASSET_PROFILE.minReasonablePrice;
+    const maxPx = ACTIVE_ASSET_PROFILE.maxReasonablePrice;
+    if (Number.isFinite(bid) && Number.isFinite(ask) && bid > minPx && ask >= bid && ask < maxPx) {
       px = (bid + ask) / 2;
-    } else if (Number.isFinite(last) && last > 10_000 && last < 500_000) {
+    } else if (Number.isFinite(last) && last > minPx && last < maxPx) {
       px = last;
     }
 
@@ -90,7 +93,7 @@ export function connect(): void {
       try {
         socket.send(JSON.stringify({
           type: 'subscribe',
-          product_ids: ['BTC-USD'],
+          product_ids: [ACTIVE_ASSET_PROFILE.coinbaseProductId],
           channels: ['ticker'],
         }));
       } catch (sendErr: any) {

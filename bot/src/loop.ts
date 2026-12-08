@@ -25,7 +25,7 @@
  *   tradePipeline.js    — arb + directional trade execution
  */
 
-import { CONFIG, BOT_CONFIG } from './config.ts';
+import { CONFIG, BOT_CONFIG, ACTIVE_ASSET_PROFILE } from './config.ts';
 import { createLogger } from './logger.ts';
 
 // WebSocket streams (real-time)
@@ -391,7 +391,7 @@ function startExactPtbResolution(slug: string, startMs: number): void {
   void resolveExactPtb(startMs, startMs + 15 * 60_000, {
     tickAt: getTwapAt,
     replay: requestTwapReplay,
-    fetchWindow: (s, e) => fetchTwapWindowPrice(s, e),
+    fetchWindow: (s, e) => fetchTwapWindowPrice(s, e, { symbol: ACTIVE_ASSET_PROFILE.twapApiSymbol }),
     isCurrent: () => ptbResolveSlug === slug,
     onExact: (value, source, atMs) => { offerPtb(slug, value, source, `+${((atMs - startMs) / 1000).toFixed(1)}s after open`); },
     onGiveUp: (why) => log.warn(`PTB: no exact value for ${slug} — ${why}; entries stay blocked`),
@@ -1313,7 +1313,7 @@ export async function pollOnce() {
 
       // Gamma eventMetadata.priceToBeat — exact, but only filled after the window closes.
       const gammaPtb = Number(poly.eventMetadata?.priceToBeat);
-      if (Number.isFinite(gammaPtb) && gammaPtb > 10_000) offerPtb(marketSlug, gammaPtb, 'polymarket_gamma');
+      if (Number.isFinite(gammaPtb) && gammaPtb >= ACTIVE_ASSET_PROFILE.minReasonablePrice) offerPtb(marketSlug, gammaPtb, 'polymarket_gamma');
 
       // Chainlink Data Streams direct (dormant without credentials; its default feed is spot).
       if (eventStartTime && isDataStreamsConfigured()) {

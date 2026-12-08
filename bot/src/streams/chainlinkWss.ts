@@ -5,7 +5,7 @@
  */
 
 import { WebSocket } from 'ws';
-import { CONFIG, WS_CHAINLINK, WS_DEFAULTS } from '../config.ts';
+import { ACTIVE_ASSET_PROFILE, CONFIG, WS_CHAINLINK, WS_DEFAULTS } from '../config.ts';
 import { createLogger } from '../logger.ts';
 
 const log = createLogger('ChainlinkWSS');
@@ -86,6 +86,7 @@ function scheduleReconnect() {
 }
 
 export function connect() {
+  if (!AGGREGATOR) return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   intentionalClose = false;
 
@@ -135,7 +136,7 @@ export function connect() {
         if (data.result && typeof data.result === 'string' && data.result.startsWith('0x')) {
           const hex = data.result.slice(2);
           const parsed = parseLatestRoundData(hex);
-          if (parsed && Number.isFinite(parsed.price) && parsed.price > 10_000 && parsed.price < 500_000) {
+          if (parsed && Number.isFinite(parsed.price) && parsed.price > ACTIVE_ASSET_PROFILE.minReasonablePrice && parsed.price < ACTIVE_ASSET_PROFILE.maxReasonablePrice) {
             _prevPrice = _price;
             _price = parsed.price;
             _lastUpdate = Date.now();

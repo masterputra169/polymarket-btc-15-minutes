@@ -20,6 +20,7 @@
  * before, so the migration needs no change there.
  */
 
+import { ACTIVE_ASSET_PROFILE } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { createRtdsTickFeed, type RtdsTickFeed, type RtdsTickFeedHealth } from './rtdsTickFeed.ts';
 import {
@@ -41,14 +42,14 @@ const mode: TwapFeedMode = resolveTwapFeedMode(process.env);
 const keepRtds = mode === 'rtds' || rtdsFallbackEnabled(process.env);
 
 const rtds: RtdsTickFeed | null = keepRtds
-  ? createRtdsTickFeed({ topic: TWAP_TOPIC, symbol: 'btc/usd', keepMs: KEEP_MS })
+  ? createRtdsTickFeed({ topic: TWAP_TOPIC, symbol: ACTIVE_ASSET_PROFILE.rtdsSymbol, keepMs: KEEP_MS })
   : null;
 
 const polybolt: PolyBoltFeed | null = mode === 'polybolt'
   ? createPolyBoltFeed({
       name: 'TWAP',
       channel: POLYBOLT_TWAP_CHANNEL,
-      filter: { symbol: 'btcusd', window_seconds: 60 },
+      filter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, window_seconds: 60 },
       keepMs: KEEP_MS,
     })
   : null;
@@ -65,7 +66,7 @@ export function getTwapFeedMode(): TwapFeedMode { return mode; }
 export function startTwapFeed(): void {
   if (polybolt) {
     polybolt.start();
-    log.info(`TWAP source: PolyBolt price.crypto.twap btcusd/60s${rtds ? ' (RTDS shadow fallback connected)' : ''}`);
+    log.info(`TWAP source: PolyBolt price.crypto.twap ${ACTIVE_ASSET_PROFILE.polyboltSymbol}/60s${rtds ? ' (RTDS shadow fallback connected)' : ''}`);
   } else {
     log.info('TWAP source: RTDS crypto_prices_twap_sixty (PolyBolt disabled)');
   }

@@ -4,7 +4,7 @@
  * Reuses pure helper functions from shared polymarket.js module.
  */
 
-import { CONFIG } from '../config.ts';
+import { CONFIG, ACTIVE_ASSET_PROFILE } from '../config.ts';
 import { POLY_TAKER_FEE_RATE } from '../../../src/config.ts';
 import { toNumber } from '../../../src/utils.ts';
 import {
@@ -443,7 +443,7 @@ export async function fetchPolymarketPtb(slug) {
     const activeEvent = allEvents.find(e => e.slug === slug);
     if (activeEvent?.eventMetadata?.priceToBeat) {
       const ptb = Number(activeEvent.eventMetadata.priceToBeat);
-      if (Number.isFinite(ptb) && ptb > 10000) {
+      if (Number.isFinite(ptb) && ptb >= ACTIVE_ASSET_PROFILE.minReasonablePrice) {
         const result = { priceToBeat: ptb, source: 'polymarket_page' };
         ptbCache = { slug, value: result, fetchedAt: Date.now() };
         log.info(`PTB from Polymarket page: $${ptb.toFixed(2)} (active event)`);
@@ -456,11 +456,11 @@ export async function fetchPolymarketPtb(slug) {
     const tsMatch = slug.match(/(\d+)$/);
     if (tsMatch) {
       const prevTs = Number(tsMatch[1]) - 900;
-      const prevSlug = `btc-updown-15m-${prevTs}`;
+      const prevSlug = `${CONFIG.polymarket.seriesSlug}-${prevTs}`;
       const prevEvent = allEvents.find(e => e.slug === prevSlug);
       if (prevEvent?.eventMetadata?.finalPrice) {
         const ptb = Number(prevEvent.eventMetadata.finalPrice);
-        if (Number.isFinite(ptb) && ptb > 10000) {
+        if (Number.isFinite(ptb) && ptb >= ACTIVE_ASSET_PROFILE.minReasonablePrice) {
           const result = { priceToBeat: ptb, source: 'polymarket_page_prev' };
           ptbCache = { slug, value: result, fetchedAt: Date.now() };
           log.info(`PTB from previous finalPrice: $${ptb.toFixed(2)} (${prevSlug})`);
@@ -474,11 +474,11 @@ export async function fetchPolymarketPtb(slug) {
     // Only accept from the immediately previous market — never use older markets.
     if (tsMatch) {
       const prevTs = Number(tsMatch[1]) - 900;
-      const prevSlug = `btc-updown-15m-${prevTs}`;
+      const prevSlug = `${CONFIG.polymarket.seriesSlug}-${prevTs}`;
       const prevEvent = allEvents.find(e => e.slug === prevSlug);
       if (prevEvent?.eventMetadata?.priceToBeat) {
         const ptb = Number(prevEvent.eventMetadata.priceToBeat);
-        if (Number.isFinite(ptb) && ptb > 10000) {
+        if (Number.isFinite(ptb) && ptb >= ACTIVE_ASSET_PROFILE.minReasonablePrice) {
           // Mark as low-priority — scheduled_ws/chainlink_round should override this
           const result = { priceToBeat: ptb, source: 'polymarket_page_approx' };
           ptbCache = { slug, value: result, fetchedAt: Date.now() };

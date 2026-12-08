@@ -3,7 +3,7 @@
  * Imports shared CONFIG from frontend and overrides proxy URLs with direct API URLs.
  */
 
-import { CONFIG as SHARED_CONFIG, BET_SIZING, WS_DEFAULTS, WS_POLYMARKET_LIVE, WS_CHAINLINK } from '../../src/config.ts';
+import { CONFIG as SHARED_CONFIG, BET_SIZING, WS_DEFAULTS, WS_POLYMARKET_LIVE, WS_CHAINLINK, ASSET_PROFILES, resolveAssetProfile, ACTIVE_ASSET_PROFILE } from '../../src/config.ts';
 import { envNum, envInt } from './utils/env.ts';
 import { polygonRpcUrl } from './trading/polygonRpc.ts';
 import { fileURLToPath } from 'url';
@@ -27,6 +27,8 @@ const CONFIG = {
 
 const DRY_RUN = process.env.DRY_RUN !== 'false';
 const MODE_SUFFIX = DRY_RUN ? '' : '.live';
+const DATA_DIR = process.env.BOT_DATA_DIR ? resolve(process.env.BOT_DATA_DIR) : resolve(__dirname, '..', 'data');
+const ML_DIR = process.env.ML_MODEL_DIR ? resolve(process.env.ML_MODEL_DIR) : resolve(__dirname, '..', '..', 'public', 'ml');
 
 const BOT_CONFIG = {
   dryRun: DRY_RUN,
@@ -44,21 +46,21 @@ const BOT_CONFIG = {
   telegramNotifyTrades: process.env.TELEGRAM_NOTIFY_TRADES === 'true',
 
   // File paths for persistence
-  dataDir: resolve(__dirname, '..', 'data'),
-  tradesFile: resolve(__dirname, '..', 'data', 'trades.json'),
-  feedbackFile: resolve(__dirname, '..', 'data', 'feedback.json'),
-  stateFile: resolve(__dirname, '..', 'data', `state${MODE_SUFFIX}.json`),
-  stateAuditFile: resolve(__dirname, '..', 'data', `state_audit${MODE_SUFFIX}.jsonl`),
-  signalPerfFile: resolve(__dirname, '..', 'data', 'signal_perf.json'),
+  dataDir: DATA_DIR,
+  tradesFile: resolve(DATA_DIR, 'trades.json'),
+  feedbackFile: resolve(DATA_DIR, 'feedback.json'),
+  stateFile: resolve(DATA_DIR, `state${MODE_SUFFIX}.json`),
+  stateAuditFile: resolve(DATA_DIR, `state_audit${MODE_SUFFIX}.jsonl`),
+  signalPerfFile: resolve(DATA_DIR, 'signal_perf.json'),
   // RC1 Fix: entry snapshot persisted to disk so bot restart doesn't lose it
-  entrySnapshotFile: resolve(__dirname, '..', 'data', `entry_snapshot${MODE_SUFFIX}.json`),
+  entrySnapshotFile: resolve(DATA_DIR, `entry_snapshot${MODE_SUFFIX}.json`),
 
   // ML model paths (read from frontend public/)
-  modelPath: resolve(__dirname, '..', '..', 'public', 'ml', 'xgboost_model.json'),
-  normPath: resolve(__dirname, '..', '..', 'public', 'ml', 'norm_browser.json'),
+  modelPath: resolve(ML_DIR, 'xgboost_model.json'),
+  normPath: resolve(ML_DIR, 'norm_browser.json'),
   hybridResidual: {
     enabled: process.env.ML_HYBRID_RESIDUAL_ENABLED !== 'false',
-    path: resolve(__dirname, '..', '..', 'public', 'ml', 'hybrid_residual_v4.json'),
+    path: resolve(ML_DIR, 'hybrid_residual_v4.json'),
   },
   // Online recency Platt calibration for live ML probUp (SHADOW by default; ACTIVE/AUTO self-guards on rolling Brier)
   mlOnlineCalibration: {
@@ -82,31 +84,31 @@ const BOT_CONFIG = {
     minWinProb: envNum(process.env.ML_META_LABELER_MIN_WIN_PROB, 0.55, 0.35, 0.85),
     minAuc: envNum(process.env.ML_META_LABELER_MIN_AUC, 0.56, 0.50, 0.90),
   },
-  milestoneStateFile: resolve(__dirname, '..', 'data', 'milestone_state.json'),
+  milestoneStateFile: resolve(DATA_DIR, 'milestone_state.json'),
 
   // Position management
-  positionsFile: resolve(__dirname, '..', 'data', 'positions.json'),
+  positionsFile: resolve(DATA_DIR, 'positions.json'),
   positionPollIntervalMs: 15_000,
 
   // Trader discovery
-  trackedTradersFile: resolve(__dirname, '..', 'data', 'tracked_traders.json'),
+  trackedTradersFile: resolve(DATA_DIR, 'tracked_traders.json'),
   maxTrackedTraders: 20,
 
   // Trade journal (post-trade analysis)
-  journalFile: resolve(__dirname, '..', 'data', `trade_journal${MODE_SUFFIX}.jsonl`),
+  journalFile: resolve(DATA_DIR, `trade_journal${MODE_SUFFIX}.jsonl`),
 
   // Verified journal (on-chain reconciliation via CLOB getTrades)
-  verifiedJournalFile: resolve(__dirname, '..', 'data', `verified_journal${MODE_SUFFIX}.jsonl`),
+  verifiedJournalFile: resolve(DATA_DIR, `verified_journal${MODE_SUFFIX}.jsonl`),
   reconcileIntervalMs: 30 * 60 * 1000,  // 30 minutes
 
   // Auto-redeem resolved positions
   redeemEnabled: process.env.REDEEM_ENABLED !== 'false',
   redeemIntervalMs: envInt(process.env.REDEEM_INTERVAL_MS, 5 * 60 * 1000, 60_000, 24 * 60 * 60 * 1000),
-  redeemedFile: resolve(__dirname, '..', 'data', 'redeemed.json'),
+  redeemedFile: resolve(DATA_DIR, 'redeemed.json'),
 
   // Performance monitoring
   monitorIntervalMs: envInt(process.env.MONITOR_INTERVAL_MS, 15 * 60 * 1000, 60_000, 60 * 60 * 1000),
-  dailyPnlFile: resolve(__dirname, '..', 'data', 'daily_pnl.jsonl'),
+  dailyPnlFile: resolve(DATA_DIR, 'daily_pnl.jsonl'),
   winRateWarnThreshold: envNum(process.env.WIN_RATE_WARN, 0.40, 0.10, 0.90),
   winRatePauseThreshold: envNum(process.env.WIN_RATE_PAUSE, 0.30, 0.10, 0.90),
 
@@ -322,8 +324,8 @@ const BOT_CONFIG = {
     fetchIntervalMs: envInt(process.env.MACRO_FETCH_INTERVAL_MS, 6 * 60 * 60 * 1000, 60 * 60 * 1000, 24 * 60 * 60 * 1000),
     impactLevels: (process.env.MACRO_IMPACT_LEVELS || 'High').split(',').map(s => s.trim()).filter(Boolean),
     currencies: (process.env.MACRO_CURRENCIES || 'USD').split(',').map(s => s.trim()).filter(Boolean),
-    eventsFile: resolve(__dirname, '..', 'data', 'macro_events.json'),
-    manualEventsFile: resolve(__dirname, '..', 'data', 'macro_events_manual.json'),
+    eventsFile: resolve(DATA_DIR, 'macro_events.json'),
+    manualEventsFile: resolve(DATA_DIR, 'macro_events_manual.json'),
   },
 
   // LLM Regime Classifier — slow-loop advisor on top of algorithmic decisions.
@@ -338,7 +340,7 @@ const BOT_CONFIG = {
     maxTokens: envInt(process.env.LLM_REGIME_MAX_TOKENS, 500, 100, 2000),
     minConfidence: envNum(process.env.LLM_REGIME_MIN_CONF, 0.70, 0.50, 0.95),   // below this = no advisory
     blockMlBypass: envNum(process.env.LLM_REGIME_ML_BYPASS, 0.90, 0.70, 0.99),  // ML ≥ this overrides LLM block
-    logFile: resolve(__dirname, '..', 'data', 'llm_regime.jsonl'),
+    logFile: resolve(DATA_DIR, 'llm_regime.jsonl'),
   },
 
   // JEV / TypeSafe System One decision advisor (2026-10-19).
@@ -375,7 +377,7 @@ const BOT_CONFIG = {
     primaryMinConfidence: envNum(process.env.JEV_PRIMARY_MIN_CONF, 0.70, 0.50, 0.99),
     primaryForceEntry: process.env.JEV_PRIMARY_FORCE_ENTRY === 'true',
     sizingWeight: envNum(process.env.JEV_SIZING_WEIGHT, 0.15, 0, 0.50),
-    logFile: resolve(__dirname, '..', 'data', 'jev_log.jsonl'),
+    logFile: resolve(DATA_DIR, 'jev_log.jsonl'),
     // Fixed-policy forward shadow: call JEV once per market at the policy checkpoint,
     // record candidates that pass the fixed gates, and resolve them later with
     // bot/scripts/jevPolicyReport.mts. No orders; no trade-selection impact.
@@ -386,7 +388,7 @@ const BOT_CONFIG = {
     // Entry-time decision shadow: a separate JEV call at the actual ENTER
     // candidate, logged to data/jev_decision.jsonl. Record-only; no veto yet.
     decisionShadow: process.env.JEV_DECISION_SHADOW === 'true',
-    decisionLogFile: resolve(__dirname, '..', 'data', 'jev_decision.jsonl'),
+    decisionLogFile: resolve(DATA_DIR, 'jev_decision.jsonl'),
     policyMinConfidence: envNum(process.env.JEV_POLICY_MIN_CONF, 0.60, 0.30, 0.99),
     policyMaxAsk: envNum(process.env.JEV_POLICY_MAX_ASK, 0.70, 0.01, 0.99),
     policyMinEdge: envNum(process.env.JEV_POLICY_MIN_EDGE, 0.10, 0, 0.50),
@@ -399,8 +401,8 @@ const BOT_CONFIG = {
     brierGateEnabled: process.env.JEV_BRIER_GATE !== 'false',
     brierGateWindow: envInt(process.env.JEV_BRIER_WINDOW, 100, 20, 500),
     brierGateMinSamples: envInt(process.env.JEV_BRIER_MIN_SAMPLES, 30, 5, 200),
-    policyFile: resolve(__dirname, '..', 'data', 'jev_policy.jsonl'),
+    policyFile: resolve(DATA_DIR, 'jev_policy.jsonl'),
   },
 };
 
-export { CONFIG, BET_SIZING, BOT_CONFIG, WS_DEFAULTS, WS_POLYMARKET_LIVE, WS_CHAINLINK, envNum, envInt };
+export { CONFIG, BET_SIZING, BOT_CONFIG, WS_DEFAULTS, WS_POLYMARKET_LIVE, WS_CHAINLINK, ASSET_PROFILES, resolveAssetProfile, ACTIVE_ASSET_PROFILE, envNum, envInt };

@@ -42,7 +42,7 @@ if (typeof globalThis.window === 'undefined') {
   };
 }
 
-import { BOT_CONFIG, CONFIG } from './src/config.ts';
+import { BOT_CONFIG, CONFIG, ACTIVE_ASSET_PROFILE } from './src/config.ts';
 import { setLogLevel, log } from './src/logger.ts';
 import { getModelId, loadMLModelFromDisk, reloadMLModelFromDisk } from './src/adapters/mlLoader.ts';
 import { loadFeedbackFromDisk, saveFeedbackToDisk } from './src/adapters/feedbackStore.ts';
@@ -103,7 +103,7 @@ const POLL_MS = envInt(process.env.POLL_INTERVAL_MS, 500, 50, 60_000);
 setLogLevel(BOT_CONFIG.logLevel);
 
 log.info('='.repeat(60));
-log.info('  Polymarket BTC 15m Auto-Trading Bot (MAX SPEED)');
+log.info(`  Polymarket ${ACTIVE_ASSET_PROFILE.code} 15m Auto-Trading Bot (MAX SPEED)`);
 log.info('='.repeat(60));
 log.info(`Mode: ${BOT_CONFIG.dryRun ? 'DRY RUN (no real orders)' : 'LIVE TRADING'}`);
 log.info(`Configured bankroll: ${BOT_CONFIG.bankroll} (state.json may override after load)`);

@@ -8,6 +8,8 @@
  * Total & non-blocking: refreshes in the background at most once per 60s and never throws.
  */
 
+import { ACTIVE_ASSET_PROFILE } from '../config.ts';
+
 const DERIBIT_DVOL_URL = 'https://www.deribit.com/api/v2/public/get_volatility_index_data';
 const POLL_INTERVAL_MS = 60_000;
 const STALE_MS = 300_000;
@@ -29,8 +31,10 @@ let _lastAttemptAt = 0;
 let _inFlight: Promise<void> | null = null;
 
 async function fetchDvolOnce(now: number): Promise<void> {
+  const currency = ACTIVE_ASSET_PROFILE.code;
+  if (currency !== 'BTC' && currency !== 'ETH') return;
   const start = Math.max(0, now - 180_000);
-  const url = `${DERIBIT_DVOL_URL}?currency=BTC&resolution=60&start_timestamp=${start}&end_timestamp=${now}`;
+  const url = `${DERIBIT_DVOL_URL}?currency=${currency}&resolution=60&start_timestamp=${start}&end_timestamp=${now}`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return;

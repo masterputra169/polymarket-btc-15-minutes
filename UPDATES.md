@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-08 — Multi-Asset Bot Support (`ASSET=BTC|ETH|SOL`), ETH/SOL Base v2 ML & Walk-Forward (`0.01` Fee), & `polyeth15-bot` Deployment
+
+- **Historical Datasets (`fetchFreshMarkets.mts`, `generateTrainingData.mts`):** Parameterized `isTarget15mSlug()` / `isTarget15mMarket()` across `SLUG_PREFIXES` and `SEARCH_TERMS` instead of hardcoded BTC, and added `--symbol` (default `BTCUSDT`) + per-output-directory `norm_stats.json` to `generateTrainingData.mts`. Fetched 180d Polymarket resolutions + tick prices (`ETH`: `16,053` markets / `16,039` priced; `SOL`: `16,058` / `16,043` priced) and generated shared v2 datasets (`eth/training_data.csv` `16,024` rows, `sol/training_data.csv` `16,028` rows).
+- **Zero-Leakage Expanding Walk-Forward (`0.01` `crypto_fees_v2` Fee):** Both assets passed the OOS Go/No-Go gate across 6/6 profitable monthly folds:
+  - **ETH 15m (`14,298` OOS):** `AUC 0.8608`, `Acc 77.08%`, Brier Skill `+4.90%`. Combo B (`0.65` conf, `>=5%` net edge, `50-63c`): `Limit_Maker_Rebate` (`103` trades, `81.55% WR`, `57.49% BE`, `+\$89.06` / `+43.23% ROI`, PF `3.35`, DD `\$4.42`); `Mid_Plus_1c_Taker` (`93` trades, `81.72% WR`, `+42.51% ROI`); `Mid_Plus_2c_Taker` (`86` trades, **`83.72% WR`**, `58.13% BE`, `+\$77.90` / **`+45.10% ROI`**, PF `3.77`, DD `\$2.77`).
+  - **SOL 15m (`14,301` OOS):** `AUC 0.8595`, `Acc 76.46%`, Brier Skill `+5.69%`. Combo B: `Limit_Maker_Rebate` (`94` trades, `79.79% WR`, `+\$77.45` / `+41.20% ROI`); `Mid_Plus_2c_Taker` (`80` trades, **`82.50% WR`**, `57.46% BE`, `+\$70.60` / **`+43.94% ROI`**, PF `3.51`, DD `\$4.67`).
+- **ETH & SOL Base v2 ML Models (`trainXGBoost_v3.py --strict-holdout`):**
+  - **ETH (`public/ml-eth/`):** XGB (`669` trees, `76.55% acc`, `AUC 0.8575`) + LGB (`215` trees, `76.4% acc`, `AUC 0.8581`); Ensemble (`0.75/0.25`) `acc 76.8%`, `AUC 0.8578`, `ECE 0.0319`, Brier skill `+3.77%` (`n=2,388` test).
+  - **SOL (local study `backtest/ml_training/sol/output/`):** XGB (`766` trees, `77.15% acc`, `AUC 0.8615`) + LGB (`494` trees, `77.4% acc`, `AUC 0.8618`); Ensemble (`0.75/0.25`) `acc 77.3%`, `AUC 0.8616`, `ECE 0.0257`, Brier skill `+6.34%` (`n=2,389` test).
+- **Multi-Asset Bot Parameterization (`bot/src/config.ts`, `streams/*`, `adapters/*`, `loop.ts`, `monitoring/*`, `bot/index.ts`, `multiAssetConfig.test.ts`):**
+  - Parameterized Binance (`binanceWs.ts`), Coinbase (`coinbaseWs.ts`), Chainlink Polygon (`chainlinkWss.ts` — clean no-op when aggregator unset), PolyBolt/RTDS TWAP (`chainlinkTwap.ts`) & spot (`polymarketLiveWs.ts`), Gamma PTB scraper (`dataFetcher.ts`), Deribit DVOL (`deribitIv.ts`, `BTC`/`ETH`), and `loop.ts` (`gammaPtb >= minReasonablePrice` & TWAP symbol) via `ACTIVE_ASSET_PROFILE`.
+  - Added `BOT_DATA_DIR` & `ML_MODEL_DIR` overrides across `bot/src/config.ts`, `modelProfiles.ts`, `ptbHealth.ts`, `driftDetector.ts`, `globalRisk.ts`, `orderFlowLogger.ts`, and `rollbackMonitor.ts` so multiple asset bots run side-by-side with zero state/journal/model collision while keeping `ASSET=BTC` defaults identical.
+- **VPS Deployment (`polyvps`, `polybtc15-bot` untouched):** Staged DRY RUN `polyeth15-bot.service` (`ASSET=ETH`, `BOT_DATA_DIR=bot/data-eth`, `ML_MODEL_DIR=public/ml-eth`, `STATUS_PORT=3199`, `TAPE_S3_PREFIX=eth15/tape/`) alongside `polybtc15-bot.service` and switched `poly-alt-tape.service` to `ALT_TAPE_ASSETS=SOL` (`sol15/tape/`).
+
 ## 2026-12-08 — Multi-Asset Asset Profiles + Lightweight ETH/SOL 1 Hz Market Tape Recorder
 
 - **Shared Asset Profiles (`src/config.ts`):** Added `AssetCode`, `AssetProfile`, `ASSET_PROFILES`, `resolveAssetProfile()`, and `ACTIVE_ASSET_PROFILE` for `BTC` (`seriesId 10192`, `takerFeeRate 0.05`, `btc15/tape/`), `ETH` (`seriesId 10191`, `takerFeeRate 0.01`, `eth15/tape/`), and `SOL` (`seriesId 10423`, `takerFeeRate 0.01`, `sol15/tape/`). Default (`ASSET` unset or `BTC`) keeps every BTC parameter identical.

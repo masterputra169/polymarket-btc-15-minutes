@@ -16,7 +16,7 @@
  */
 
 import { WebSocket } from 'ws';
-import { CONFIG, WS_POLYMARKET_LIVE, WS_DEFAULTS } from '../config.ts';
+import { ACTIVE_ASSET_PROFILE, CONFIG, WS_POLYMARKET_LIVE, WS_DEFAULTS } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { TickStore, type Tick } from './tickStore.ts';
 import {
@@ -51,7 +51,7 @@ const pbSpot: PolyBoltFeed | null = FEED_MODE === 'polybolt'
   ? createPolyBoltFeed({
       name: 'SPOT',
       channel: POLYBOLT_CRYPTO_CHANNEL,
-      filter: { symbol: 'btcusd', provider: 'chainlink' },
+      filter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, provider: 'chainlink' },
       keepMs: SPOT_KEEP_MS,
     })
   : null;
@@ -140,7 +140,7 @@ export function connect() {
   if (!KEEP_RTDS) {
     if (!rtdsDisabledLogged) {
       rtdsDisabledLogged = true;
-      log.info('Spot source: PolyBolt price.crypto btcusd (RTDS shadow fallback disabled)');
+      log.info(`Spot source: PolyBolt price.crypto ${ACTIVE_ASSET_PROFILE.polyboltSymbol} (RTDS shadow fallback disabled)`);
     }
     return;
   }
@@ -201,7 +201,8 @@ export function connect() {
 
         const payload = typeof data.payload === 'string' ? JSON.parse(data.payload) : data.payload || {};
         const sym = String(payload.symbol || payload.pair || payload.ticker || '').toLowerCase();
-        if (!sym.startsWith('btc') && !sym.includes('/btc') && !sym.includes('_btc')) return;
+        const prefix = ACTIVE_ASSET_PROFILE.symbolPrefix;
+        if (!sym.startsWith(prefix) && !sym.includes(`/${prefix}`) && !sym.includes(`_${prefix}`)) return;
 
         const p = Number(payload.value ?? payload.price ?? payload.current ?? payload.data);
         if (!Number.isFinite(p) || p <= 0) return;

@@ -32,7 +32,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // Redirectable so tests never append to the production data file.
 const HEALTH_PATH = process.env.PTB_HEALTH_PATH
   ? resolve(process.env.PTB_HEALTH_PATH)
-  : resolve(__dirname, '..', '..', 'data', 'ptb_health.jsonl');
+  : process.env.BOT_DATA_DIR
+    ? resolve(process.env.BOT_DATA_DIR, 'ptb_health.jsonl')
+    : resolve(__dirname, '..', '..', 'data', 'ptb_health.jsonl');
 const DATA_DIR = dirname(HEALTH_PATH);
 
 /** Sources the entry gate accepts — the single list in engines/ptbSources.ts. */

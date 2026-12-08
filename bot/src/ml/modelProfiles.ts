@@ -733,11 +733,14 @@ export function createModelProfileManager(deps: ManagerDeps) {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 
+const _DATA_DIR = process.env.BOT_DATA_DIR ? resolve(process.env.BOT_DATA_DIR) : resolve(REPO_ROOT, 'bot', 'data');
+const _ML_DIR = process.env.ML_MODEL_DIR ? resolve(process.env.ML_MODEL_DIR) : resolve(REPO_ROOT, 'public', 'ml');
+
 const defaultManager = createModelProfileManager({
   registryRoot: resolve(REPO_ROOT, 'ml_registry'),
-  publicMlDir: resolve(REPO_ROOT, 'public', 'ml'),
-  backupDir: resolve(REPO_ROOT, 'public', 'ml', 'backups'),
-  profilesFile: resolve(REPO_ROOT, 'bot', 'data', 'model_profiles.json'),
+  publicMlDir: _ML_DIR,
+  backupDir: resolve(_ML_DIR, 'backups'),
+  profilesFile: resolve(_DATA_DIR, 'model_profiles.json'),
   getActiveCalibratedPhases: () => getCalibratedPhaseThresholds(),
   getActiveFeaturePipeline: () => getFeaturePipeline(),
 });

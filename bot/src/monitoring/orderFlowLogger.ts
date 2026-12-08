@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OrderFlowFeatures } from '../engines/orderFlowFeatures.ts';
 
-const DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data');
+const DATA_DIR = process.env.BOT_DATA_DIR ? resolve(process.env.BOT_DATA_DIR) : resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data');
 const FILE = resolve(DATA_DIR, 'orderflow.jsonl');
 const INTERVAL_MS = 15_000;
 const MAX_BYTES = 100 * 1024 * 1024;

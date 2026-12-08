@@ -261,19 +261,38 @@ function extractSlugTs(slug: unknown): string | null {
   return ts > 1700000000 && ts < 2000000000 ? String(ts) : null;
 }
 
-function isBtc15mSlug(slug: unknown): boolean {
-  return /^btc-(?:updown|up-or-down)-15m-\d{9,10}$/i.test(String(slug ?? ''));
+function isTarget15mSlug(slug: unknown): boolean {
+  const s = String(slug ?? '');
+  return SLUG_PREFIXES.some((prefix) => {
+    const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`^${esc}-\\d{9,10}$`, 'i').test(s);
+  });
 }
 
-function isBtc15mMarket(ev: Record<string, any>, m: Record<string, any>): boolean {
+function deriveAssetKeywords(): string[] {
+  const joined = `${SLUG_PREFIXES.join(' ')} ${SEARCH_TERMS.join(' ')}`.toLowerCase();
+  const keys = new Set<string>();
+  if (joined.includes('btc') || joined.includes('bitcoin')) { keys.add('bitcoin'); keys.add('btc'); }
+  if (joined.includes('eth') || joined.includes('ethereum')) { keys.add('ethereum'); keys.add('eth'); }
+  if (joined.includes('sol') || joined.includes('solana')) { keys.add('solana'); keys.add('sol'); }
+  for (const prefix of SLUG_PREFIXES) {
+    const head = prefix.split('-')[0]?.trim().toLowerCase();
+    if (head) keys.add(head);
+  }
+  return Array.from(keys);
+}
+
+const ASSET_KEYWORDS = deriveAssetKeywords();
+
+function isTarget15mMarket(ev: Record<string, any>, m: Record<string, any>): boolean {
   const slug = String(m.slug || ev.slug || '');
-  if (isBtc15mSlug(slug)) return true;
+  if (isTarget15mSlug(slug)) return true;
 
   const text = [
     m.question, m.title, m.description,
     ev.title, ev.slug, ev.ticker, ev.description,
   ].filter(Boolean).join(' ').toLowerCase();
-  const hasBitcoin = text.includes('bitcoin') || /\bbtc\b/.test(text);
+  const hasAsset = ASSET_KEYWORDS.some((kw) => new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text));
   const hasUpDown = text.includes('up or down') ||
     text.includes('updown') ||
     /\bup\b.*\bdown\b/.test(text) ||
@@ -282,11 +301,11 @@ function isBtc15mMarket(ev: Record<string, any>, m: Record<string, any>): boolea
     text.includes('15 min') ||
     text.includes('15-minute') ||
     text.includes('15 minute');
-  return hasBitcoin && hasUpDown && has15m;
+  return hasAsset && hasUpDown && has15m;
 }
 
 function extractFreshMarket(ev: Record<string, any>, m: Record<string, any>): FreshMarket | null {
-  if (!isBtc15mMarket(ev, m)) return null;
+  if (!isTarget15mMarket(ev, m)) return null;
 
   const slug = String(m.slug || ev.slug || '');
   const slugTs = extractSlugTs(slug);
@@ -348,7 +367,7 @@ function addMarketsFromEvents(
     for (const rawMarket of evMarkets) {
       const marketObj = rawMarket as Record<string, any>;
       inspected++;
-      if (!isBtc15mMarket(eventObj, marketObj)) continue;
+      if (!isTarget15mMarket(eventObj, marketObj)) continue;
       matched++;
 
       const fresh = extractFreshMarket(eventObj, marketObj);

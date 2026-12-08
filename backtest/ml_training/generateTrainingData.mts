@@ -29,6 +29,7 @@
  */
 
 import fs from 'fs';
+import { dirname, join } from 'path';
 import {
   candidateIndices, buildTrainingSnapshot, buildTrainingFeatures, printsToUpSeries, pricePointsToUpSeries,
   type HistoricalCandle, type LookupMarket,
@@ -43,6 +44,7 @@ type CliArgs = Record<string, string | number | boolean | undefined>;
 // ═══ CONFIG ═══
 const ARGS = parseArgs();
 const DAYS = typeof ARGS.days === 'number' ? ARGS.days : Number(ARGS.days ?? 540);
+const SYMBOL = String(ARGS.symbol ?? 'BTCUSDT').trim().toUpperCase() || 'BTCUSDT';
 const CANDLE_INTERVAL = '1m';
 const OUTPUT_FILE = typeof ARGS.output === 'string' ? ARGS.output : 'training_data.csv';
 const LIMIT_PER_REQUEST = 1000;
@@ -215,7 +217,7 @@ async function fetchWithFallback(path, fallbackHosts, hostType) {
 }
 
 async function fetchKlinesBatch(startTime, endTime) {
-  const path = `/api/v3/klines?symbol=BTCUSDT&interval=${CANDLE_INTERVAL}&startTime=${startTime}&endTime=${endTime}&limit=${LIMIT_PER_REQUEST}`;
+  const path = `/api/v3/klines?symbol=${encodeURIComponent(SYMBOL)}&interval=${CANDLE_INTERVAL}&startTime=${startTime}&endTime=${endTime}&limit=${LIMIT_PER_REQUEST}`;
   const data = await fetchWithFallback(path, SPOT_FALLBACKS, 'spot');
 
   return data.map(k => ({
@@ -235,7 +237,7 @@ async function fetchAllKlines(days) {
   const startMs = endMs - days * 24 * 60 * 60 * 1000;
   const allCandles = [];
 
-  console.log(`📡 Fetching ${days} days of 1m BTCUSDT klines...`);
+  console.log(`📡 Fetching ${days} days of 1m ${SYMBOL} klines...`);
   let cursor = startMs;
 
   while (cursor < endMs) {
@@ -265,7 +267,7 @@ const FEATURE_NAMES: string[] = Object.entries(ACTIVE_FI)
 // ═══ MAIN ═══
 async function main() {
   console.log(`\n=== Training Data Generator — feature pipeline v${PIPELINE_VERSION} (shared live builder; prices: ${TRADE_HISTORY_DIR ? 'per-second trade prints' : '~1/min lookup'}) ===`);
-  console.log(`Days: ${DAYS} | Output: ${OUTPUT_FILE} | Features: ${FEATURE_NAMES.length}`);
+  console.log(`Symbol: ${SYMBOL} | Days: ${DAYS} | Output: ${OUTPUT_FILE} | Features: ${FEATURE_NAMES.length}`);
   if (PROXY_URL) {
     console.log(`API: ${PROXY_URL} (proxy mode)`);
   } else {
@@ -359,8 +361,9 @@ async function main() {
   for (let j = 0; j < nf; j++) means[j] /= n;
   for (const row of rows) for (let j = 0; j < nf; j++) { const d = row.features[j] - means[j]; stds[j] += d * d; }
   for (let j = 0; j < nf; j++) { stds[j] = Math.sqrt(stds[j] / n); if (stds[j] < 1e-8) stds[j] = 1; }
-  fs.writeFileSync('norm_stats.json', JSON.stringify({ means, stds, featureNames: FEATURE_NAMES, numFeatures: nf }, null, 2));
-  console.log('💾 Saved norm_stats.json');
+  const normPath = join(dirname(OUTPUT_FILE), 'norm_stats.json');
+  fs.writeFileSync(normPath, JSON.stringify({ means, stds, featureNames: FEATURE_NAMES, numFeatures: nf }, null, 2));
+  console.log(`💾 Saved ${normPath}`);
 
   const upCount = rows.filter(r => r.label === 1).length;
   console.log(`\n📊 Label distribution: UP=${upCount} (${(upCount / n * 100).toFixed(1)}%) | DOWN=${n - upCount} (${((n - upCount) / n * 100).toFixed(1)}%)`);
