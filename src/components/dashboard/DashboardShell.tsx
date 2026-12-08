@@ -6,6 +6,7 @@ import {
   DASHBOARD_COLS,
 } from './layout.ts';
 import type { LayoutMap, Rect } from './layout.ts';
+import { MARKET_ASSETS, type MarketAsset } from '../../hooks/botWsUrl.ts';
 
 export type WidgetCategory = 'market' | 'strategy' | 'analytics' | 'system';
 export type AccentName = 'cyan' | 'mint' | 'ember' | 'violet';
@@ -55,6 +56,8 @@ interface DashboardShellProps {
   widgets: DashboardWidget[];
   status: ShellStatus;
   loading: boolean;
+  activeAsset?: MarketAsset;
+  onSelectAsset?: (asset: MarketAsset) => void;
   onToggleBot: () => void;
   onReconnect?: () => void;
   onLogout?: () => void;
@@ -204,7 +207,7 @@ function rectStyle(rect: Rect, colWidth: number, rowHeight: number): CSSProperti
   };
 }
 
-export default function DashboardShell({ widgets, status, loading, onToggleBot, onReconnect, onLogout, onSetTradingMode }: DashboardShellProps) {
+export default function DashboardShell({ widgets, status, loading, activeAsset = 'BTC', onSelectAsset, onToggleBot, onReconnect, onLogout, onSetTradingMode }: DashboardShellProps) {
   const initialSaved = useRef<SavedLayout | null | undefined>(undefined);
   if (initialSaved.current === undefined) initialSaved.current = loadSaved();
   const [layout, setLayout] = useState<LayoutMap>(() => {
@@ -749,8 +752,23 @@ export default function DashboardShell({ widgets, status, loading, onToggleBot, 
           <img className="tb-mark" src="/brand/poly15-mark.svg?v=20261021" alt="" draggable={false} />
           <div className="tb-brand__text">
             <strong>POLY<span>//</span>15</strong>
-            <small>BTC 15M QUANT TERMINAL</small>
+            <small>{activeAsset} 15M QUANT TERMINAL</small>
           </div>
+          {onSelectAsset && (
+            <div className="tb-assets" role="tablist" aria-label="Select 15m market">
+              {MARKET_ASSETS.map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeAsset === m}
+                  className={cx('tb-asset-btn', activeAsset === m && 'is-active')}
+                  onClick={() => { if (activeAsset !== m) onSelectAsset(m); }}
+                  title={`Switch dashboard to ${m} 15m bot`}
+                >{m}</button>
+              ))}
+            </div>
+          )}
           <button
             className={cx('tb-mode', status.dryRun ? 'is-dry' : 'is-live')}
             onClick={() => { setModeDialog(status.dryRun ? 'live' : 'dry'); setModeConfirm(''); setModeError(null); }}
@@ -760,7 +778,7 @@ export default function DashboardShell({ widgets, status, loading, onToggleBot, 
         </div>
 
         <div className="tb-market">
-          <div className={cx('tb-price', 'tb-price--' + priceTone)} title={`Oracle ${oracleSourceLabel} — Chainlink BTC/USD compared with PTB`}>
+          <div className={cx('tb-price', 'tb-price--' + priceTone)} title={`Oracle ${oracleSourceLabel} — Chainlink ${activeAsset}/USD compared with PTB`}>
             <span className="tb-kicker">ORACLE · {oracleSourceLabel}</span>
             <strong>${fmtNum(tonePrice)}</strong>
           </div>

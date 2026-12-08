@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { buildBotWsUrl } from './botWsUrl.ts';
+import { buildBotWsUrl, type MarketAsset } from './botWsUrl.ts';
 import { setServerClockOffset } from './serverClock.ts';
 
 /**
@@ -23,7 +23,7 @@ const STALE_TIMEOUT_MS = 15_000;
 const BACKOFF_PAUSE_AFTER = 5; // After N failures, retry at the slow ceiling instead of stopping
 const MAX_QUEUED_DELTAS = 16;
 
-export function useBotData() {
+export function useBotData(asset: MarketAsset = 'BTC') {
   const [connected, setConnected] = useState(false);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -130,7 +130,7 @@ export function useBotData() {
     if (wsRef.current && wsRef.current.readyState <= 1) return;
 
     try {
-      const ws = new WebSocket(buildBotWsUrl());
+      const ws = new WebSocket(buildBotWsUrl(asset));
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -201,7 +201,7 @@ export function useBotData() {
       if (failCountRef.current < BACKOFF_PAUSE_AFTER) reconMsRef.current = Math.min(RECONNECT_MAX_MS, Math.floor(wait * 2));
       reconnectRef.current = setTimeout(connect, wait);
     }
-  }, []);
+  }, [asset]);
 
   const reconnect = useCallback(() => {
     clearTimeout(reconnectRef.current);
@@ -216,6 +216,16 @@ export function useBotData() {
   }, [connect]);
 
   useEffect(() => {
+    mergedSnapshotRef.current = null;
+    pendingFramesRef.current = [];
+    firstMsgRef.current = false;
+    binancePriceRef.current = null;
+    binancePrevPriceRef.current = null;
+    setData(null);
+    setLoading(true);
+    setConnected(false);
+    setBinancePrice(null);
+    setBinancePrevPrice(null);
     connect();
     return () => {
       clearTimeout(reconnectRef.current);
@@ -231,7 +241,9 @@ export function useBotData() {
       responseHandlersRef.current.clear(); // Release pending resolvers on unmount
       pendingFramesRef.current = [];
       mergedSnapshotRef.current = null;
-      try { wsRef.current?.close(); } catch (_e) { /* */ }
+      const old = wsRef.current;
+      wsRef.current = null;
+      try { old?.close(); } catch (_e) { /* */ }
     };
   }, [connect]);
 

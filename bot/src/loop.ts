@@ -3206,6 +3206,7 @@ export async function pollOnce() {
 
       return {
         paused: false, ts: Date.now(), pollCounter,
+        asset: ACTIVE_ASSET_PROFILE.code, assetSymbol: CONFIG.symbol,
         btcPrice: lastPrice, dryRun: BOT_CONFIG.dryRun,
         stats: getStats(), positions: positionsSummary,
         indicators: {

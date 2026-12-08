@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useCallback, useMemo, useEffect, useRef, memo } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useEffect, useRef, useState, memo } from 'react';
 import { useBotData } from './hooks/useBotData.ts';
+import { getInitialMarketAsset, persistMarketAsset, type MarketAsset } from './hooks/botWsUrl.ts';
 import { describeClobSource } from './components/clobSourceLabel.ts';
 import { useCountdown } from './hooks/useCountdown.ts';
 import { initLoggerDB, shouldLog, logSnapshot } from './data/polymarketLogger.ts';
@@ -41,8 +42,17 @@ const StatusPill = memo(function StatusPill({ connected, label, dotClass }) {
 });
 
 function DashboardApp({ onLogout }: { onLogout: () => void }) {
+  const [activeAsset, setActiveAsset] = useState<MarketAsset>(() => getInitialMarketAsset());
+  const handleSelectAsset = useCallback((next: MarketAsset) => {
+    persistMarketAsset(next);
+    setActiveAsset(next);
+  }, []);
+  useEffect(() => {
+    document.title = `POLY//15 · ${activeAsset} 15m Terminal`;
+  }, [activeAsset]);
+
   // ═══ Single data source: bot via WebSocket ═══
-  const { data, loading, error, setBankroll, sendBotCommand, botConnected, reconnect, binancePrice, binancePrevPrice } = useBotData();
+  const { data, loading, error, setBankroll, sendBotCommand, botConnected, reconnect, binancePrice, binancePrevPrice } = useBotData(activeAsset);
 
   // One verdict for the header pill and the Polymarket panel — they used to
   // read different signals and could contradict each other on screen.
@@ -180,6 +190,7 @@ function DashboardApp({ onLogout }: { onLogout: () => void }) {
 
   // CurrentPriceCard: binance + chainlink + timer
   const priceCardProps = useMemo(() => ({
+    asset: activeAsset,
     chainlinkPrice: chainlinkResolved.price,
     chainlinkPrevPrice: chainlinkResolved.prevPrice,
     chainlinkConnected,
@@ -196,7 +207,7 @@ function DashboardApp({ onLogout }: { onLogout: () => void }) {
     chainlinkConnected, chainlinkResolved.source,
     binancePrice, binancePrevPrice, data?.binanceConnected,
     data?.lastPrice, smoothTimeLeft, data?.timeLeftMin, data?.priceToBeat,
-    data?.ptbExact, data?.ptbSource,
+    data?.ptbExact, data?.ptbSource, activeAsset,
   ]);
 
   // PredictPanel: probability, recommendation, score
@@ -690,9 +701,9 @@ const botData = useMemo(() => {
 
   const dashboardWidgets: DashboardWidget[] = !data ? [] : [
     {
-      id: 'market', title: 'Market Pulse', icon: '◉', description: 'live BTC, PTB, countdown and UP/DOWN odds',
+      id: 'market', title: 'Market Pulse', icon: '◉', description: `live ${activeAsset}, PTB, countdown and UP/DOWN odds`,
       category: 'market', accent: 'cyan', defaultW: 8, defaultH: 2, minW: 4, minH: 2,
-      defaultRect: { x: 0, y: 0, w: 8, h: 2 }, render: () => <CurrentPriceCard {...priceCardProps} />,
+      defaultRect: { x: 0, y: 0, w: 8, h: 2 }, render: () => <CurrentPriceCard key={activeAsset} {...priceCardProps} />,
     },
     {
       id: 'bot', title: 'Bot Core', icon: '⚙', description: 'mode, decision, risk and live sources',
@@ -700,9 +711,9 @@ const botData = useMemo(() => {
       defaultRect: { x: 8, y: 0, w: 4, h: 2 }, render: () => <BotPanel connected={botConnected} data={botData} />,
     },
     {
-      id: 'priceChart', title: 'BTC 15m Chart', icon: '∿', description: 'live Polymarket-style Chainlink price & PTB curve',
+      id: 'priceChart', title: `${activeAsset} 15m Chart`, icon: '∿', description: 'live Polymarket-style Chainlink price & PTB curve',
       category: 'market', accent: 'cyan', defaultW: 12, defaultH: 3, minW: 4, minH: 2,
-      defaultRect: { x: 0, y: 2, w: 12, h: 3 }, render: () => <PriceChartPanel data={priceChartData} />,
+      defaultRect: { x: 0, y: 2, w: 12, h: 3 }, render: () => <PriceChartPanel key={activeAsset} data={priceChartData} />,
     },
     {
       id: 'prediction', title: 'Prediction', icon: '◆', description: 'model probability and recommendation',
@@ -786,6 +797,8 @@ const botData = useMemo(() => {
       widgets={dashboardWidgets}
       status={shellStatus}
       loading={loading && !data}
+      activeAsset={activeAsset}
+      onSelectAsset={handleSelectAsset}
       onReconnect={reconnect}
       onLogout={onLogout}
       onSetTradingMode={setTradingMode}

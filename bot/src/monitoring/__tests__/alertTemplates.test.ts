@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tradeEntryAlert, startupAlert, feedAlertMessage, entryAnomalyAlert, escapeHtml, fmtUsd } from '../alertTemplates.ts';
+import { tradeEntryAlert, startupAlert, feedAlertMessage, entryAnomalyAlert, escapeHtml, fmtUsd, formatEntryBtcLine, formatAssetBadge } from '../alertTemplates.ts';
 
 describe('alert templates', () => {
   it('escapes HTML in dynamic values', () => {
@@ -109,5 +109,13 @@ describe('alert templates', () => {
     });
     expect(steady).toContain('maker 2.5s');
     expect(steady).not.toContain('(fill ');
+  });
+
+  it('formats asset-aware badge and entry line for ETH and SOL', () => {
+    expect(formatAssetBadge('BTC')).toBe('₿ BTC');
+    expect(formatAssetBadge('ETH')).toBe('Ξ ETH');
+    expect(formatAssetBadge('SOL')).toBe('◎ SOL');
+    expect(formatEntryBtcLine(1436.25, 1430.00, 'ETH')).toBe('Ξ ETH <b>$1,436.25</b> (PTB $1,430.00, +$6.25)');
+    expect(formatEntryBtcLine(59.82, 60.00, 'SOL')).toBe('◎ SOL <b>$59.82</b> (PTB $60.00, -$0.18)');
   });
 });

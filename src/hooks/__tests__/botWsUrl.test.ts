@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getBotStatusToken } from '../botWsUrl.ts';
+import {
+  getBotStatusToken,
+  normalizeMarketAsset,
+  getInitialMarketAsset,
+  persistMarketAsset,
+  buildBotWsUrl,
+} from '../botWsUrl.ts';
 
 // The status token also authorises control commands (sellPosition, setBankroll, forceSettle).
 // After the first visit with ?botStatusToken=… it is kept in localStorage and must leave the
@@ -8,7 +14,16 @@ function stubBrowser(href: string) {
   const url = new URL(href);
   const store = new Map<string, string>();
   const replaceState = vi.fn();
-  vi.stubGlobal('window', { location: { href: url.href, search: url.search }, history: { replaceState } });
+  vi.stubGlobal('window', {
+    location: {
+      href: url.href,
+      search: url.search,
+      protocol: url.protocol,
+      host: url.host,
+      hostname: url.hostname,
+    },
+    history: { replaceState },
+  });
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => { store.set(k, v); },
@@ -41,5 +56,46 @@ describe('getBotStatusToken', () => {
     store.set('botStatusToken', 'stored');
     expect(getBotStatusToken()).toBe('stored');
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('multi-market selection and WS URL routing', () => {
+  it('normalizes asset aliases cleanly with BTC fallback', () => {
+    expect(normalizeMarketAsset('eth')).toBe('ETH');
+    expect(normalizeMarketAsset('SOLUSDT')).toBe('SOL');
+    expect(normalizeMarketAsset('unknown')).toBe('BTC');
+  });
+
+  it('prefers URL ?market= over localStorage and persists switches without dropping other params', () => {
+    const { store, replaceState } = stubBrowser('https://dash.example/?market=sol&tab=positions#top');
+    store.set('poly15.market', 'ETH');
+    expect(getInitialMarketAsset()).toBe('SOL');
+
+    persistMarketAsset('ETH');
+    expect(store.get('poly15.market')).toBe('ETH');
+    expect(replaceState.mock.calls[0][2]).toBe('/?market=ETH&tab=positions#top');
+
+    persistMarketAsset('BTC');
+    expect(store.get('poly15.market')).toBe('BTC');
+    expect(replaceState.mock.calls[1][2]).toBe('/?tab=positions#top');
+  });
+
+  it('routes BTC/ETH/SOL to distinct WS endpoints in both dev and prod', () => {
+    stubBrowser('https://poly15.dollarkilat.xyz/');
+    const btcUrl = buildBotWsUrl('BTC');
+    const ethUrl = buildBotWsUrl('ETH');
+    const solUrl = buildBotWsUrl('SOL');
+    expect(ethUrl).not.toBe(btcUrl);
+    expect(solUrl).not.toBe(btcUrl);
+    expect(solUrl).not.toBe(ethUrl);
+    if (import.meta.env.DEV) {
+      expect(btcUrl).toContain(':3099');
+      expect(ethUrl).toContain(':3199');
+      expect(solUrl).toContain(':3299');
+    } else {
+      expect(btcUrl).toContain('/ws');
+      expect(ethUrl).toContain('/ws-eth');
+      expect(solUrl).toContain('/ws-sol');
+    }
   });
 });

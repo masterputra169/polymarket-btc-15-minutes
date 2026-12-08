@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-12-08 — Multi-Market Frontend Switcher (`BTC|ETH|SOL`), Asset-Aware Telegram Alerts & Entry Notif ON, & `polysol15-bot` Activation
+
+- **Asset-Aware Telegram Alerts & Entry Notifications (`bot/src/monitoring/notifier.ts`, `alertTemplates.ts`, `tradeJournal.ts`, `settlement.ts`):**
+  - Parameterized `notify()` header tags dynamically by `ASSET` (`BTC15m`, `ETH15m`, `SOL15m`) instead of hardcoded `BTC15m`, and appended `?market=ETH` / `?market=SOL` to the inline `View Web` button URL when `ASSET !== 'BTC'`.
+  - Added `formatAssetBadge()` (`₿ BTC`, `Ξ ETH`, `◎ SOL`) across `formatEntryBtcLine()`, `tradeJournal.ts` settled entry price formatting (2 decimals for ETH/SOL instead of 0 decimals), and `settlement.ts` provisional close alerts.
+  - Enabled `TELEGRAM_NOTIFY_TRADES=true` on `polyeth15-bot` and `polysol15-bot` so both alt-asset bots emit real-time entry + settlement alerts alongside BTC.
+- **Frontend Multi-Market Switcher (`src/hooks/botWsUrl.ts`, `useBotData.ts`, `App.tsx`, `DashboardShell.tsx`, `CurrentPriceCard.tsx`, `dashboard.css`):**
+  - Added segmented header switcher (`BTC | ETH | SOL`) persisted via `?market=` query param + `localStorage` (`poly15.market`), resetting WebSocket snapshot/chart state cleanly on switch and routing to `/ws` (`:3099`), `/ws-eth` (`:3199`), and `/ws-sol` (`:3299`), plus `asset`/`assetSymbol` broadcast metadata in `loop.ts`.
+  - Scaled `CurrentPriceCard.tsx` basis warning threshold proportionally (`|diffPct| > 0.08%`) instead of a hardcoded `\$60` USD delta.
+- **Full-History SOL Model Staging (`public/ml-sol/`) & `polysol15-bot.service` Activation:**
+  - Staged full-history SOL Base v2 (`1,020` XGB + `385` LGB trees, `0.75/0.25` blend, `77.00%` Acc, `0.8650` AUC, `+7.08%` Brier Skill, `ECE 0.0143`, `0.01` fee) to `public/ml-sol/` and added nginx `/ws-eth` + `/ws-sol` auth-gated WS proxies.
+  - Activated DRY RUN `polysol15-bot.service` (`ASSET=SOL`, `BOT_DATA_DIR=bot/data-sol`, `ML_MODEL_DIR=public/ml-sol`, `127.0.0.1:3299`, `TAPE_S3_PREFIX=sol15/tape/`, `TELEGRAM_NOTIFY_TRADES=true`) and retired `poly-alt-tape.service` so `polysol15-bot` owns `sol15/tape/` without duplicate R2 writes (`polybtc15-bot.service` untouched).
+
 ## 2026-12-08 — Full-History ETH & SOL Base v2 ML Retrain (BTC-Identical Settings) + 3-Way Walk-Forward
 
 - **Full-History Datasets (`fetchFreshMarkets.mts`, `generateTrainingData.mts`):** Extended ETH & SOL beyond the prior 180d `runTraining.sh` default to full market launch history using identical BTC pipeline v2 settings (`--seed 42`, 54 base features, no `--quant-features`):

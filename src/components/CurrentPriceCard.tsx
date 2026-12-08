@@ -2,6 +2,7 @@ import React, { memo, useEffect, useRef } from 'react';
 import { formatNumber, fmtTimeLeft } from '../utils.ts';
 
 function CurrentPriceCard({
+  asset = 'BTC',
   chainlinkPrice,
   chainlinkPrevPrice,
   chainlinkConnected,
@@ -54,7 +55,7 @@ function CurrentPriceCard({
     const diffPct = (diffUsd / chainlinkPrice) * 100;
     const sign = diffUsd > 0 ? '+' : diffUsd < 0 ? '-' : '';
     diffText = `${sign}$${Math.abs(diffUsd).toFixed(2)} (${sign}${Math.abs(diffPct).toFixed(2)}%)`;
-    diffColor = Math.abs(diffUsd) > 60 ? 'var(--yellow-bright)' : 'var(--text-muted)';
+    diffColor = Math.abs(diffPct) > 0.08 ? 'var(--yellow-bright)' : 'var(--text-muted)';
   }
 
   let ptbDiff = 0;
@@ -106,7 +107,7 @@ function CurrentPriceCard({
         {/* Oracle Price */}
         <div ref={priceRef} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div
-            title={`Chainlink via ${oracleLabel}`}
+            title={`Chainlink ${asset}/USD via ${oracleLabel}`}
             className="qt-kicker"
             style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
@@ -114,7 +115,7 @@ function CurrentPriceCard({
               className={`status-dot ${chainlinkConnected ? '' : 'status-dot--warning'}`}
               style={{ width: 6, height: 6 }}
             />
-            ORACLE · {oracleLabel}
+            {asset} ORACLE · {oracleLabel}
           </div>
           <div className={`price-big ${priceColor}`} style={{ lineHeight: 1.05 }}>
             {displayPrice !== null ? `$${formatNumber(displayPrice, 2)}` : '-'}

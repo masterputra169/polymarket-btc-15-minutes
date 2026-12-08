@@ -5,6 +5,41 @@
  * localStorage → VITE_BOT_STATUS_TOKEN / VITE_BOT_CONTROL_TOKEN env.
  */
 
+export type MarketAsset = 'BTC' | 'ETH' | 'SOL';
+export const MARKET_ASSETS: readonly MarketAsset[] = ['BTC', 'ETH', 'SOL'];
+const MARKET_STORAGE_KEY = 'poly15.market';
+
+export function normalizeMarketAsset(raw?: string | null): MarketAsset {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (s === 'ETH' || s === 'ETHUSDT') return 'ETH';
+  if (s === 'SOL' || s === 'SOLUSDT') return 'SOL';
+  return 'BTC';
+}
+
+export function getInitialMarketAsset(): MarketAsset {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('market') || params.get('asset');
+    if (fromUrl) return normalizeMarketAsset(fromUrl);
+    const stored = localStorage.getItem(MARKET_STORAGE_KEY);
+    if (stored) return normalizeMarketAsset(stored);
+  } catch { /* ignore storage/query failures */ }
+  return 'BTC';
+}
+
+export function persistMarketAsset(asset: MarketAsset): void {
+  try {
+    localStorage.setItem(MARKET_STORAGE_KEY, asset);
+  } catch { /* ignore storage failures */ }
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('asset');
+    if (asset === 'BTC') url.searchParams.delete('market');
+    else url.searchParams.set('market', asset);
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  } catch { /* non-critical */ }
+}
+
 export function getBotStatusToken() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -31,9 +66,12 @@ export function getBotStatusToken() {
   ).trim();
 }
 
-export function buildBotWsUrl() {
-  const configuredUrl = (import.meta.env.VITE_BOT_WS_URL || '').trim();
-  const baseUrl = configuredUrl || (import.meta.env.DEV ? `ws://${window.location.hostname}:3099` : '/ws');
+export function buildBotWsUrl(asset: MarketAsset = 'BTC') {
+  const normalized = normalizeMarketAsset(asset);
+  const configuredUrl = normalized === 'BTC' ? (import.meta.env.VITE_BOT_WS_URL || '').trim() : '';
+  const devPort = normalized === 'ETH' ? 3199 : normalized === 'SOL' ? 3299 : 3099;
+  const prodPath = normalized === 'ETH' ? '/ws-eth' : normalized === 'SOL' ? '/ws-sol' : '/ws';
+  const baseUrl = configuredUrl || (import.meta.env.DEV ? `ws://${window.location.hostname}:${devPort}` : prodPath);
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const resolvedUrl = baseUrl.startsWith('/')
     ? new URL(baseUrl, `${wsProtocol}//${window.location.host}`).toString()

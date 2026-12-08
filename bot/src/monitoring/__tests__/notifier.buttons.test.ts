@@ -192,4 +192,31 @@ describe('notify() sends the keyboard to Telegram', () => {
     expect(sent).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  test('uses dynamic ASSET header tag and ?market= query on View Web for ETH/SOL', async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const mod = await loadNotifier({
+      ASSET: 'ETH',
+      TELEGRAM_BOT_TOKEN: 'test-token',
+      TELEGRAM_CHAT_ID: '12345',
+      DISCORD_WEBHOOK_URL: undefined,
+      DASHBOARD_URL: 'https://dash.example.com',
+    });
+    mod.resetNotifierRateLimitsForTests();
+    const sent = await mod.notify('info', 'ETH alert', { key: 'test:eth' });
+    expect(sent).toBe(true);
+    const payload = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
+    expect(payload.text).toMatch(/^ℹ️ <b>ETH15m<\/b>\nETH alert$/);
+    const webBtn = flat(payload.reply_markup).find(b => b.text === '🌐 View Web');
+    expect(webBtn?.url).toBe('https://dash.example.com/?market=ETH');
+
+    const prevAsset = process.env.ASSET;
+    process.env.ASSET = 'SOL';
+    const solKb = mod.extractInlineButton('sol');
+    process.env.ASSET = prevAsset;
+    const solWeb = flat(solKb.inlineKeyboard).find(b => b.text === '🌐 View Web');
+    expect(solWeb?.url).toBe('https://dash.example.com/?market=SOL');
+  });
 });

@@ -11,6 +11,7 @@
 import { createLogger } from '../logger.ts';
 import { CONFIG } from '../config.ts';
 import { notify } from '../monitoring/notifier.ts';
+import { formatAssetBadge } from '../monitoring/alertTemplates.ts';
 import { fetchGammaMarketBySlug, outcomeFromMarket } from './marketResolution.ts';
 import { computeSettlementPnl, isProvisionalSource, takerFee } from './settlementMath.ts';
 
@@ -169,6 +170,7 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
     priceSource = settled.closePriceSource;
   }
 
+  const closeAssetLabel = `${formatAssetBadge(process.env.ASSET)} Close`;
   if (source === 'price_fallback' && ptbValue != null && btcPrice != null) {
     const pctFromPtb = Math.abs(btcPrice - ptbValue) / ptbValue;
     const gapPct = (pctFromPtb * 100).toFixed(3);
@@ -184,7 +186,7 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
         `Pindah window — pakai Chainlink 60s TWAP resmi, tunggu verifikasi oracle`,
         ``,
         `Sisi: <b>${pos.side}</b> | Sementara: <b>${won ? 'WIN' : 'LOSS'}</b>`,
-        `₿ Close: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
+        `${closeAssetLabel}: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
         ``,
         `<i>fallbackVerifier cek oracle resmi ~5 menit (auto-koreksi jika beda)</i>`,
         pos.marketSlug ? `<a href="https://polymarket.com/event/${encodeURIComponent(pos.marketSlug)}">View Market</a>` : null,
@@ -199,7 +201,7 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
         `TWAP close / oracle belum tersedia saat pindah window`,
         ``,
         `Sisi: <b>${pos.side}</b> | Sementara: <b>${won ? 'WIN' : 'LOSS'}</b>`,
-        `₿ Close: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
+        `${closeAssetLabel}: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
         `${riskLabel}`,
         ``,
         `<i>fallbackVerifier cek oracle resmi ~5 menit (auto-koreksi jika beda)</i>`,

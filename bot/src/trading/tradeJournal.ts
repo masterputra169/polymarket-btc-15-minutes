@@ -13,7 +13,8 @@ import { dirname } from 'path';
 import { BOT_CONFIG } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { notify } from '../monitoring/notifier.ts';
-import { escapeHtml } from '../monitoring/alertTemplates.ts';
+import { resolveAssetProfile } from '../../../src/config.ts';
+import { escapeHtml, formatAssetBadge } from '../monitoring/alertTemplates.ts';
 import { mirrorTradeJournalRecord } from '../services/runtimeIntegrations.ts';
 import { getBankroll } from './positionTracker.ts';
 import { getJevSummary } from '../ai/jevAdvisor.ts';
@@ -313,7 +314,7 @@ async function _sendTradeAlert(record) {
     ``,
     `💰 P&amp;L: <b>${pnlStr}</b>`,
     bankrollStr != null ? `🏦 Bankroll: <b>${bankrollStr}</b>` : null,
-    btcEntry != null ? `₿ BTC Entry: $${btcEntry.toFixed(0)}` : null,
+    btcEntry != null ? `${formatAssetBadge(resolveAssetProfile(process.env.ASSET).code)} Entry: $${btcEntry.toFixed(resolveAssetProfile(process.env.ASSET).code === 'BTC' ? 0 : 2)}` : null,
     tokenEntry != null ? `🎯 Token: @${tokenEntry.toFixed(3)}c` : null,
     `⏱ Hold: ${holdText}`,
     edge != null ? `📐 Edge: ${(edge * 100).toFixed(1)}%` : null,

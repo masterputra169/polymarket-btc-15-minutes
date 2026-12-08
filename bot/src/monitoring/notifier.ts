@@ -7,6 +7,7 @@
  */
 
 import { getDefaultResultOrder, setDefaultResultOrder } from 'node:dns';
+import { resolveAssetProfile } from '../../../src/config.ts';
 import { BOT_CONFIG } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { redactSecrets } from '../utils/redact.ts';
@@ -51,11 +52,13 @@ export async function notify(level: 'critical' | 'warn' | 'info', message: strin
   // Reserve immediately to block duplicate bursts during async retries; roll back if all channels fail.
   lastSentMs[rateKey] = now;
 
+  const assetCode = resolveAssetProfile(process.env.ASSET).code;
+  const assetTag = `${assetCode}15m`;
   const header = level === 'critical'
-    ? '🚨 <b>BTC15m · CRITICAL</b>'
+    ? `🚨 <b>${assetTag} · CRITICAL</b>`
     : level === 'warn'
-      ? '⚠️ <b>BTC15m · WARN</b>'
-      : 'ℹ️ <b>BTC15m</b>';
+      ? `⚠️ <b>${assetTag} · WARN</b>`
+      : `ℹ️ <b>${assetTag}</b>`;
   const fullMessage = redactSecrets(`${header}\n${message}`);
 
   const results = await Promise.allSettled([
@@ -102,9 +105,17 @@ function dashboardUrl(): string | null {
   if (!raw) return null;
   const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
   try {
-    const { protocol, hostname } = new URL(candidate);
+    const parsed = new URL(candidate);
+    const { protocol, hostname } = parsed;
     // A dotless host is a typo or `localhost` — nothing a phone can open.
-    if ((protocol === 'https:' || protocol === 'http:') && hostname.includes('.')) return candidate;
+    if ((protocol === 'https:' || protocol === 'http:') && hostname.includes('.')) {
+      const assetCode = resolveAssetProfile(process.env.ASSET).code;
+      if (assetCode !== 'BTC' && !parsed.searchParams.has('market')) {
+        parsed.searchParams.set('market', assetCode);
+        return parsed.toString();
+      }
+      return candidate;
+    }
   } catch {
     // fall through to the refusal below
   }

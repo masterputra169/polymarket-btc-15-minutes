@@ -6,6 +6,15 @@
  * every formatter is pure and unit-tested.
  */
 
+import { resolveAssetProfile, type AssetCode } from '../../../src/config.ts';
+
+export function formatAssetBadge(asset?: AssetCode | string | null): string {
+  const code = resolveAssetProfile(asset).code;
+  if (code === 'ETH') return 'Ξ ETH';
+  if (code === 'SOL') return '◎ SOL';
+  return '₿ BTC';
+}
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -48,12 +57,14 @@ export function fmtSignedBtcDelta(delta: number | null | undefined): string {
 export function formatEntryBtcLine(
   btcPrice: number | null | undefined,
   priceToBeat?: number | null | undefined,
+  asset?: AssetCode | string | null,
 ): string | null {
   if (btcPrice == null || !Number.isFinite(btcPrice) || btcPrice <= 0) return null;
+  const badge = formatAssetBadge(asset ?? process.env.ASSET);
   if (priceToBeat != null && Number.isFinite(priceToBeat) && priceToBeat > 0) {
-    return '₿ BTC <b>' + fmtBtcUsd(btcPrice) + '</b> (PTB ' + fmtBtcUsd(priceToBeat) + ', ' + fmtSignedBtcDelta(btcPrice - priceToBeat) + ')';
+    return `${badge} <b>${fmtBtcUsd(btcPrice)}</b> (PTB ${fmtBtcUsd(priceToBeat)}, ${fmtSignedBtcDelta(btcPrice - priceToBeat)})`;
   }
-  return '₿ BTC <b>' + fmtBtcUsd(btcPrice) + '</b>';
+  return `${badge} <b>${fmtBtcUsd(btcPrice)}</b>`;
 }
 
 export interface TradeEntryAlert {
