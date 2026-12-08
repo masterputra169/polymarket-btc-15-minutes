@@ -796,6 +796,8 @@ export default memo(MLPanel, (prev, next) => {
     a.ml?.hybridDeltaProb === b.ml?.hybridDeltaProb &&
     a.mlControl?.version === b.mlControl?.version &&
     a.mlControl?.activeModelId === b.mlControl?.activeModelId &&
+    (a.mlControl?.models?.length ?? 0) === (b.mlControl?.models?.length ?? 0) &&
+    a.mlControl?.models?.[0]?.id === b.mlControl?.models?.[0]?.id &&
     a.pLong === b.pLong &&
     a.pShort === b.pShort &&
     a.ruleUp === b.ruleUp &&

@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-08 — Isolate ETH & SOL ML Model Registries (`ml_registry_eth/`, `ml_registry_sol/`) & `MLPanel` Switcher Fix
+
+- **Per-Asset Registry Isolation (`bot/src/ml/modelProfiles.ts` `resolveRegistryDir()`, `bot/src/__tests__/multiAssetConfig.test.ts`):** Isolated `registryRoot` by `ASSET` (`BTC → ml_registry/`, `ETH → ml_registry_eth/`, `SOL → ml_registry_sol/`, overridable via `ML_REGISTRY_DIR`) instead of sharing BTC's 16-model `ml_registry/` across all bots.
+- **Registered Live ETH & SOL Models (`ml_registry_eth/20261208-p2-0f081c`, `ml_registry_sol/20261208-p2-0c8642`):** Registered both full-history Base v2 models via `registerModel(..., status: 'live', stampSource: true)`, stamping `model_id` directly into [public/ml-eth/norm_browser.json](public/ml-eth/norm_browser.json) (`20261208-p2-0f081c`, `451d`, `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill) and [public/ml-sol/norm_browser.json](public/ml-sol/norm_browser.json) (`20261208-p2-0c8642`, `407d`, `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill).
+- **Frontend Reset & Memo Guard (`src/App.tsx`, `src/components/MlPanel.tsx`):** Keyed `<MLPanel key={activeAsset} />` on `activeAsset` and added `mlControl.models` length/head ID comparison in `MLPanel`'s `memo` comparator so switching between BTC/ETH/SOL never retains stale model dropdown selection.
+- **Verification:** `npm run typecheck`, `npm run test`, `npm run build` **PASS**; promoted to `polyeth15-bot` & `polysol15-bot` on `polyvps` (`polybtc15-bot` untouched) and verified distinct per-asset `ml` + `mlControl` WS payloads on `:3099`, `:3199`, and `:3299`.
+
 ## 2026-12-08 — Multi-Market Frontend Switcher (`BTC|ETH|SOL`), Asset-Aware Telegram Alerts & Entry Notif ON, & `polysol15-bot` Activation
 
 - **Asset-Aware Telegram Alerts & Entry Notifications (`bot/src/monitoring/notifier.ts`, `alertTemplates.ts`, `tradeJournal.ts`, `settlement.ts`):**

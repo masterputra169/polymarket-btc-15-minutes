@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveRegistryDir } from '../ml/modelProfiles.ts';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
 
@@ -64,5 +65,14 @@ describe('multi-asset bot config overrides', () => {
       fee: 0.01,
       agg: '',
     });
+  });
+
+  test('resolveRegistryDir isolates ETH and SOL registries and honors ML_REGISTRY_DIR override', () => {
+    expect(resolveRegistryDir(ROOT, {})).toBe(resolve(ROOT, 'ml_registry'));
+    expect(resolveRegistryDir(ROOT, { ASSET: 'BTC' })).toBe(resolve(ROOT, 'ml_registry'));
+    expect(resolveRegistryDir(ROOT, { ASSET: 'ETH' })).toBe(resolve(ROOT, 'ml_registry_eth'));
+    expect(resolveRegistryDir(ROOT, { ASSET: 'sol' })).toBe(resolve(ROOT, 'ml_registry_sol'));
+    const custom = resolve(ROOT, 'custom_reg');
+    expect(resolveRegistryDir(ROOT, { ASSET: 'ETH', ML_REGISTRY_DIR: custom })).toBe(custom);
   });
 });

@@ -11,6 +11,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveAssetProfile } from '../../../src/config.ts';
 import { BOT_CONFIG } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import {
@@ -736,8 +737,17 @@ const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 const _DATA_DIR = process.env.BOT_DATA_DIR ? resolve(process.env.BOT_DATA_DIR) : resolve(REPO_ROOT, 'bot', 'data');
 const _ML_DIR = process.env.ML_MODEL_DIR ? resolve(process.env.ML_MODEL_DIR) : resolve(REPO_ROOT, 'public', 'ml');
 
+export function resolveRegistryDir(repoRoot: string, env: Record<string, string | undefined> = process.env): string {
+  const override = String(env.ML_REGISTRY_DIR ?? '').trim();
+  if (override) return resolve(override);
+  const code = resolveAssetProfile(env.ASSET).code;
+  if (code === 'ETH') return resolve(repoRoot, 'ml_registry_eth');
+  if (code === 'SOL') return resolve(repoRoot, 'ml_registry_sol');
+  return resolve(repoRoot, 'ml_registry');
+}
+
 const defaultManager = createModelProfileManager({
-  registryRoot: resolve(REPO_ROOT, 'ml_registry'),
+  registryRoot: resolveRegistryDir(REPO_ROOT),
   publicMlDir: _ML_DIR,
   backupDir: resolve(_ML_DIR, 'backups'),
   profilesFile: resolve(_DATA_DIR, 'model_profiles.json'),

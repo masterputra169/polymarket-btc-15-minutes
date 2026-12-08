@@ -738,7 +738,7 @@ const botData = useMemo(() => {
     {
       id: 'ml', title: 'ML Engine', icon: '◍', description: 'XGBoost + LightGBM inference',
       category: 'strategy', accent: 'violet', defaultW: 4, defaultH: 3, minW: 3, minH: 2,
-      defaultRect: { x: 4, y: 8, w: 4, h: 3 }, render: () => <MLPanel data={mlData} sendBotCommand={sendBotCommand} />,
+      defaultRect: { x: 4, y: 8, w: 4, h: 3 }, render: () => <MLPanel key={activeAsset} data={mlData} sendBotCommand={sendBotCommand} />,
     },
     {
       id: 'jev', title: 'JEV Layer', icon: '◇', description: 'independent judgment, shadow mode',
