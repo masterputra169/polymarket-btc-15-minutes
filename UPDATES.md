@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-08 — Zero-Leakage OOS Gate Optimization & Live Profile Tuning for ETH & SOL
+
+- **Zero-Leakage Expanding Walk-Forward Gate Study ([eth-sol-gate-optimization.md](analysis/2026-12-08/eth-sol-gate-optimization.md)):**
+  - Evaluated ETH (`38,758` OOS across `15` months: `SELECT 9m` → untouched `VALIDATE 6m`) and SOL (`34,332` OOS across `13` months: `SELECT 8m` → untouched `VALIDATE 5m`) at Polymarket `0.01` fee (`Mid+1c` taker & `Mid+2c` stress).
+  - Found `BLOCKED_SESSIONS=Europe` is BTC-specific: on SOL `Europe` is the #1 session (`+33.04%` SEL / `+29.70%` VAL ROI, PF `2.47` / `2.19`) and on ETH it is solidly profitable (`+23.12%` / `+17.94%` ROI).
+  - Found `mlConfMin=0.50` + `midPhaseMaxPrice=0.62` + `softEntryCap=0.68` + `earlyPhaseMaxPrice=0.65` + `rsiExtremeMaxPrice=0.59` + `counterTrendPct=0.003` + `All Sessions` beats both BTC Combo B (`0.30`) and `.env` defaults (`0.65`) on untouched `VALIDATE`:
+    - **ETH (`btcDistMinPct=0.035%`):** `VALIDATE 4.48/d`, `70.29% WR`, `+34.64% ROI`, `\$499.1`, PF `2.17`, DD `\$15.8`, `Mid+2c +35.12%` (`Full 15/15m`: `\$1,522.6`, `+34.47% ROI`).
+    - **SOL (`btcDistMinPct=0.060%`):** `VALIDATE 5.20/d`, `75.30% WR`, **`+43.19% ROI`**, `\$583.2`, **`PF 2.75`**, **`DD \$8.0`**, `Mid+2c +44.01%` (`Full 13/13m`: `\$1,583.4`, `+38.67% ROI`, `Calmar 122.1`).
+- **Live Hot-Apply on `polyvps` (`polyeth15-bot`, `polysol15-bot`):**
+  - Applied validated `ModelConfigProfile` live via `saveModelProfile` WS RPC (`ok: true`, `refused: []`) to `bot/data-eth/model_profiles.json` (`20261208-p2-0f081c`) and `bot/data-sol/model_profiles.json` (`20261208-p2-0c8642`), and added `BLOCKED_SESSIONS=` to `bot/.env.eth` & `bot/.env.sol` (`polybtc15-bot` untouched).
+
 ## 2026-12-08 — Proportional ETH/SOL Chart Y-Axis Scaling & Topbar Metric Layout Fix
 
 - **Proportional Chart Domain & Dynamic Axis Precision ([priceChartMath.ts](src/components/priceChartMath.ts), [PriceChartPanel.tsx](src/components/PriceChartPanel.tsx), [priceChartMath.test.ts](src/components/__tests__/priceChartMath.test.ts)):**
@@ -714,7 +725,7 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 20:10 WIB_
+_Last updated: 2026-12-08 21:00 WIB_
 
 | Area | State |
 |---|---|
@@ -725,10 +736,10 @@ _Last updated: 2026-12-08 20:10 WIB_
 | Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** on BTC — deduplicated Telegram alerts in `bot/data/milestone_state.json` |
 | ML models & Registries | **Isolated per asset:** **BTC** (`ml_registry/`, `20261207-p2-4c3518` + `v4-hybrid-20261207`, `36,932` rows, Test `75.43%` Acc / `0.8491` AUC / `+5.28%` Skill); **ETH** (`ml_registry_eth/`, `public/ml-eth/`, `20261208-p2-0f081c`, `40,468` rows `451d`, Test `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill / ECE `0.0182`); **SOL** (`ml_registry_sol/`, `public/ml-sol/`, `20261208-p2-0c8642`, `37,378` rows `406d`, Test `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill / ECE `0.0143`) |
 | Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE on BTC** (`331` depth-2 trees) · **ETH & SOL 1 Hz Tape active** (`eth15/tape/`, `sol15/tape/`) collecting for future v4 overlay |
-| Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B overrides, `ETH`: `20261208-p2-0f081c`, `SOL`: `20261208-p2-0c8642`) |
+| Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B `30%/68c/60c`; `ETH`: `20261208-p2-0f081c` w/ OOS Optimal `50%/68c/62c/0.035%`; `SOL`: `20261208-p2-0c8642` w/ OOS Optimal `50%/68c/62c/0.06%`) |
 | Paper bankrolls | **BTC:** `\$116.54` (`113` settled, `75W/38L` = `66.4%` WR) · **ETH:** `\$98.93` (`2` settled, `1W/1L`) · **SOL:** `\$100.00` (fresh launch) |
 | Order router & Maker | **Adaptive Vol FOK + Limit JOIN 35s + Asset-Scaled Cancel-on-Toxicity (`kalman>=0.50bps/s`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** |
-| Blocked sessions | **Europe blocked** (`BLOCKED_SESSIONS=Europe`) across BTC, ETH, SOL |
+| Blocked sessions | **BTC:** `Europe` blocked (`BLOCKED_SESSIONS=Europe`) · **ETH & SOL:** All sessions enabled (`BLOCKED_SESSIONS=`, OOS-validated) |
 | Safety & Anomaly Gates | **Gate `1e`**, **Gates `20a–20j`**, **Gate `21`** (`twapPhysicsZ`), price-proportional `KinematicKalmanTracker` (`velocityBpsPerSec`) |
 | TWAP / Oracle Feed | **PolyBolt primary (`price.crypto.twap` + `price.crypto`)** active on all 3 bots (`btcusd`, `ethusd`, `solusd`), stacked `--env-file=.env` + `.env.{eth,sol}` |
 | Telegram Alerts | **Asset-aware (`BTC15m`, `ETH15m`, `SOL15m`) + `TELEGRAM_NOTIFY_TRADES=true` on all 3 bots** w/ `?market=ETH\|SOL` deep-link buttons |
