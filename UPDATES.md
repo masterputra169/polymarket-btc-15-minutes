@@ -6,6 +6,12 @@
 
 ---
 
+## 2026-12-08 — Fix Topbar PolyBolt Price Clipping on 1320px–1520px Desktop Screens
+
+- **CSS Flexbox Clipping & Breakpoint Fix ([dashboard.css](src/styles/dashboard.css)):**
+  - Changed `.tb-market` from `justify-content: center` to `justify-content: safe center` so overflowing content never clips the left edge (`$46,` in `\$46,659.05`).
+  - Raised the `.dash-topbar` two-row `.tb-market` wrap breakpoint from `1320px` to `1520px` to accommodate the `BTC | ETH | SOL` switcher cleanly on `1366px`–`1440px` laptops, and pinned `justify-content: flex-start` on mobile (`<=620px`).
+
 ## 2026-12-08 — Clean `$100.00` Evaluation Reset for ETH & SOL (`polyeth15-bot`, `polysol15-bot`)
 
 - **Archived Pre-Tuning Dry-Run History & Reset Bankroll/Journals to `\$100.00`:**
@@ -739,7 +745,7 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 21:46 WIB_
+_Last updated: 2026-12-08 22:20 WIB_
 
 | Area | State |
 |---|---|

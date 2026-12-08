@@ -141,7 +141,7 @@ body::after { opacity: 0.7; }
   box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.36);
 }
 
-.tb-market { display: flex; align-items: center; gap: 10px; justify-content: center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.tb-market { display: flex; align-items: center; gap: 10px; justify-content: safe center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .tb-market::-webkit-scrollbar { display: none; }
 .tb-price { display: flex; flex-direction: column; gap: 3px; min-width: 92px; flex-shrink: 0; }
 .tb-kicker { color: var(--dash-dim); font-size: 7.5px; letter-spacing: 0.15em; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
@@ -571,7 +571,7 @@ body.is-widget-dragging { user-select: none; cursor: grabbing; }
 .dash-shell[data-density='compact'] .dash-widget__head { min-height: 30px; }
 
 /* ── Responsive ────────────────────────────────────────────── */
-@media (max-width: 1320px) {
+@media (max-width: 1520px) {
   .dash-topbar { grid-template-columns: minmax(210px, 1fr) auto; }
   .tb-market { justify-content: flex-start; order: 3; grid-column: 1 / -1; border-top: 1px solid var(--dash-line); padding-top: 10px; }
   .tb-actions { justify-content: flex-end; }
@@ -599,7 +599,7 @@ body.is-widget-dragging { user-select: none; cursor: grabbing; }
 @media (max-width: 620px) {
   .tb-brand__text strong { font-size: 14px; }
   .tb-mode { display: none; }
-  .tb-market { overflow-x: auto; }
+  .tb-market { overflow-x: auto; justify-content: flex-start; }
   .tb-odds { display: none; }
   .preset-group { width: 100%; overflow-x: auto; flex-wrap: nowrap; }
   .subbar-actions { width: 100%; }
