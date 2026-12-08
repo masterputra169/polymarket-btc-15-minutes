@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-08 — Full-History ETH & SOL Base v2 ML Retrain (BTC-Identical Settings) + 3-Way Walk-Forward
+
+- **Full-History Datasets (`fetchFreshMarkets.mts`, `generateTrainingData.mts`):** Extended ETH & SOL beyond the prior 180d `runTraining.sh` default to full market launch history using identical BTC pipeline v2 settings (`--seed 42`, 54 base features, no `--quant-features`):
+  - **ETH 15m (`series_id=10191`, `eth-updown-15m` + `eth-up-or-down-15m`, `460d`):** `40,522` resolved markets (`40,483` priced = `99.9%`) → `eth/training_data.csv` **`40,468` rows** (`2025-09-13 .. 2026-12-08`, UP `49.7%` / DN `50.3%`).
+  - **SOL 15m (`series_id=10423`, `sol-updown-15m` + `sol-up-or-down-15m`, `420d`):** `37,429` resolved markets (`37,387` priced = `99.9%`) → `sol/training_data.csv` **`37,378` rows** (`2025-10-27 .. 2026-12-08`, UP `49.7%` / DN `50.3%`).
+- **ETH & SOL Base v2 Retrain (`trainXGBoost_v3.py` w/ BTC `20261207-p2-4c3518` Settings):** Trained with `--test-size 0.15 --holdout-frac 0.125 --strict-holdout --cv-embargo 16 --recency --recency-halflife 90 --tune --tune-trials 60 --lgb-tune-trials 15 --seed 42`:
+  - **ETH (`public/ml-eth/`, promoted):** `Train 34,397` / `Holdout 4,284` / `Test 6,055` | XGB (`816` trees, `76.88% acc`, `AUC 0.8620`, `ECE 0.0199`) + LGB (`204` trees, `77.0% acc`, `AUC 0.8623`, `ECE 0.0188`); **Ensemble (`0.60/0.40` OOF): `76.91%` acc, `AUC 0.8624`, `Brier 0.1515` (mkt `0.1587`, Skill `+4.53%`), `ECE 0.0182`** (cut from `0.0319`; CV-test acc gap `-0.20pp`).
+  - **SOL (`backtest/ml_training/sol/output/`, local study):** `Train 31,771` / `Holdout 3,956` / `Test 5,591` | XGB (`1,020` trees, `77.07% acc`, `AUC 0.8648`, `ECE 0.0158`) + LGB (`385` trees, `77.1% acc`, `AUC 0.8650`, `ECE 0.0132`); **Ensemble (`0.75/0.25` OOF): `77.00%` acc, `AUC 0.8650`, `Brier 0.1500` (mkt `0.1615`, Skill `+7.08%`), `ECE 0.0143`** (CV-test acc gap `+0.51pp`).
+- **Full-History Zero-Leakage Expanding Walk-Forward (`BTC` vs `ETH` vs `SOL`, identical `walkforward_1y.py` settings, `Combo B`: `conf >= 0.30`, `edge >= 8%`, `37-65c`, `12m..2m`, `\$2`/trade, `13/13m` green on aligned `2025-12..2026-12` overlap):**
+  - **BTC (`N=32,677`, `2025-12..2026-12` 13m):** `Acc 76.63%`, `AUC 0.8573`, `Skill +8.93%` | `live_0.05` `ComboB_1c` (`3,434` tr, `9.2/d`): `73.50% WR` (`+17.84pp` vs BE), `+\$2,391.13`, **`+34.04% ROI`**, `PF 2.28`, `DD \$12.19` (`+35.19% ROI` at `ref_0.01`).
+  - **ETH (`full_oos N=38,758` 15m / `aligned N=33,174` 13m):** Full `Acc 76.89%`, `AUC 0.8611`, `Skill +6.24%` (`15/15m` green, `ComboB_1c +27.90% ROI`); Aligned `Acc 77.00%`, `AUC 0.8631`, `Skill +6.56%` | `live_0.01` `ComboB_1c` (`2,350` tr, `6.3/d`): `71.53% WR` (`+16.15pp` vs BE), `+\$1,440.21`, **`+30.51% ROI`**, `PF 2.07`, `DD \$28.84`.
+  - **SOL (`N=34,332`, `2025-12..2026-12` 13m):** `Acc 76.88%`, `AUC 0.8623`, `Skill +6.89%` | `live_0.01` `ComboB_1c` (`2,878` tr, `7.7/d`): `71.86% WR` (`+15.74pp` vs BE), `+\$1,705.09`, **`+29.49% ROI`**, `PF 2.05`, `DD \$15.90`.
+- **Verification & Live ETH Promotion:** `loadMLModelFromDisk()` (`ASSET=ETH ML_MODEL_DIR=./public/ml-eth`) `ok=true` (`816` XGB + `204` LGB trees, `fee=0.01`, pipeline `v2`), `npm run typecheck` **PASS**, `npm run test` **PASS**, `npm run build` **PASS**; promoted to `polyvps` `polyeth15-bot.service` (`polybtc15-bot.service` untouched).
+
 ## 2026-12-08 — Multi-Asset Bot Support (`ASSET=BTC|ETH|SOL`), ETH/SOL Base v2 ML & Walk-Forward (`0.01` Fee), & `polyeth15-bot` Deployment
 
 - **Historical Datasets (`fetchFreshMarkets.mts`, `generateTrainingData.mts`):** Parameterized `isTarget15mSlug()` / `isTarget15mMarket()` across `SLUG_PREFIXES` and `SEARCH_TERMS` instead of hardcoded BTC, and added `--symbol` (default `BTCUSDT`) + per-output-directory `norm_stats.json` to `generateTrainingData.mts`. Fetched 180d Polymarket resolutions + tick prices (`ETH`: `16,053` markets / `16,039` priced; `SOL`: `16,058` / `16,043` priced) and generated shared v2 datasets (`eth/training_data.csv` `16,024` rows, `sol/training_data.csv` `16,028` rows).
