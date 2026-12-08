@@ -20,6 +20,21 @@ import { buildMonteCarloBundle, MC_DEFAULT_PATHS } from '../study-site/mc-engine
 
 const MC_CACHE_VERSION = 'v2-1m-cvar';
 
+export const ASSET_SPECS = [
+  { code: 'BTC', suffix: '', defaultDataSubdir: 'data', registryDirName: 'ml_registry', publicMlDirName: 'ml', envFileName: '.env', takerFeeRate: 0.05 },
+  { code: 'ETH', suffix: '-eth', defaultDataSubdir: 'data-eth', registryDirName: 'ml_registry_eth', publicMlDirName: 'ml-eth', envFileName: '.env.eth', takerFeeRate: 0.01 },
+  { code: 'SOL', suffix: '-sol', defaultDataSubdir: 'data-sol', registryDirName: 'ml_registry_sol', publicMlDirName: 'ml-sol', envFileName: '.env.sol', takerFeeRate: 0.01 },
+];
+
+function resolveAssetDataDir(root, btcDataDir, spec, assetDataDirs) {
+  if (assetDataDirs?.[spec.code]) return path.resolve(assetDataDirs[spec.code]);
+  if (spec.code === 'BTC') return btcDataDir;
+  if (path.resolve(btcDataDir) === path.resolve(root, 'bot', 'data')) {
+    return path.join(root, 'bot', spec.defaultDataSubdir);
+  }
+  return path.join(btcDataDir, spec.defaultDataSubdir);
+}
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..');
 
@@ -91,7 +106,7 @@ function readJsonLinesSafe(filePath, maxTailBytes = null) {
 
 function readEnvFlags(envPath) {
   const raw = readTextSafe(envPath);
-  const out = { dryRun: null, evalWindowStart: null, evalTargetTrades: null };
+  const out = { dryRun: null, evalWindowStart: null, evalTargetTrades: null, takerFeeRate: null, jevEnabled: null };
   if (!raw) return out;
   for (const line of raw.split(/\r?\n/)) {
     const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
@@ -103,9 +118,33 @@ function readEnvFlags(envPath) {
     else if (key === 'EVAL_TARGET_TRADES') {
       const n = Number(clean);
       if (Number.isFinite(n)) out.evalTargetTrades = n;
+    } else if (key === 'POLY_TAKER_FEE_RATE') {
+      const n = Number(clean);
+      if (Number.isFinite(n) && n > 0) out.takerFeeRate = n;
+    } else if (key === 'JEV_ENABLED') {
+      if (clean === 'true') out.jevEnabled = true;
+      else if (clean === 'false') out.jevEnabled = false;
     }
   }
   return out;
+}
+
+function readAssetEnvFlags(repoRoot, spec) {
+  const baseFlags = readEnvFlags(path.join(repoRoot, 'bot', '.env'));
+  if (spec.code === 'BTC') {
+    return {
+      ...baseFlags,
+      takerFeeRate: baseFlags.takerFeeRate ?? spec.takerFeeRate,
+    };
+  }
+  const assetFlags = readEnvFlags(path.join(repoRoot, 'bot', spec.envFileName));
+  return {
+    dryRun: assetFlags.dryRun ?? baseFlags.dryRun,
+    evalWindowStart: assetFlags.evalWindowStart ?? null,
+    evalTargetTrades: assetFlags.evalTargetTrades ?? null,
+    takerFeeRate: assetFlags.takerFeeRate ?? spec.takerFeeRate,
+    jevEnabled: assetFlags.jevEnabled ?? baseFlags.jevEnabled,
+  };
 }
 
 function gitMeta(repoRoot) {
@@ -252,12 +291,12 @@ function parseTrainingReportTxt(raw) {
   return out;
 }
 
-function extractModelCalibration(repoRoot, modelId, isActiveLive, reportSummary) {
-  const modelDir = path.join(repoRoot, 'ml_registry', 'models', modelId);
+function extractModelCalibration(repoRoot, modelId, isActiveLive, reportSummary, spec = ASSET_SPECS[0]) {
+  const modelDir = path.join(repoRoot, spec.registryDirName, 'models', modelId);
   const readModelJson = (name) =>
     readJsonSafe(path.join(modelDir, `${name}.json.gz`))
     || readJsonSafe(path.join(modelDir, `${name}.json`))
-    || (isActiveLive ? readJsonSafe(path.join(repoRoot, 'public', 'ml', `${name}.json`)) : null);
+    || (isActiveLive ? readJsonSafe(path.join(repoRoot, 'public', spec.publicMlDirName, `${name}.json`)) : null);
 
   const xgbJson = readModelJson('xgboost_model');
   const lgbJson = readModelJson('lightgbm_model');
@@ -317,10 +356,11 @@ function extractModelCalibration(repoRoot, modelId, isActiveLive, reportSummary)
   };
 }
 
-function buildModelsBundle(repoRoot, dataDir, modelProfiles) {
-  const journalEvents = readJsonLinesSafe(path.join(repoRoot, 'ml_registry', 'journal.jsonl'));
-  const statusMap = parseModelsMdStatus(readTextSafe(path.join(repoRoot, 'ml_registry', 'MODELS.md')));
-  const normLive = readJsonSafe(path.join(repoRoot, 'public', 'ml', 'norm_browser.json'));
+function buildModelsBundle(repoRoot, dataDir, modelProfiles, spec = ASSET_SPECS[0]) {
+  const registryRoot = path.join(repoRoot, spec.registryDirName);
+  const journalEvents = readJsonLinesSafe(path.join(registryRoot, 'journal.jsonl'));
+  const statusMap = parseModelsMdStatus(readTextSafe(path.join(registryRoot, 'MODELS.md')));
+  const normLive = readJsonSafe(path.join(repoRoot, 'public', spec.publicMlDirName, 'norm_browser.json'));
   const liveDirId = normLive?.model_id ?? null;
 
   const eventsById = new Map();
@@ -348,7 +388,7 @@ function buildModelsBundle(repoRoot, dataDir, modelProfiles) {
 
   const activeModelId = modelProfiles?.activeModelId || liveDirId || [...statusMap.entries()].find(([, v]) => v.status === 'live')?.[0] || null;
 
-  const modelsDir = path.join(repoRoot, 'ml_registry', 'models');
+  const modelsDir = path.join(registryRoot, 'models');
   const dirIds = fs.existsSync(modelsDir)
     ? fs.readdirSync(modelsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
     : [];
@@ -388,7 +428,7 @@ function buildModelsBundle(repoRoot, dataDir, modelProfiles) {
     }
 
     const parsedReport = parseTrainingReportTxt(reportTxt);
-    const cal = extractModelCalibration(repoRoot, id, id === activeModelId || id === liveDirId, parsedReport);
+    const cal = extractModelCalibration(repoRoot, id, id === activeModelId || id === liveDirId, parsedReport, spec);
     const profile = modelProfiles?.profiles?.[id] ?? null;
 
     detailed.push({
@@ -440,6 +480,7 @@ function buildModelsBundle(repoRoot, dataDir, modelProfiles) {
   experiments.sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
 
   return {
+    asset: spec.code,
     activeModelId,
     liveDirModelId: liveDirId,
     models: detailed,
@@ -532,13 +573,14 @@ function buildStudiesBundle(repoRoot, dataDir, outDir, journalNotes) {
   };
 }
 
-function polyTakerFeePerShare(price) {
+function polyTakerFeePerShare(price, takerFeeRate = 0.05) {
   if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || price >= 1) return 0;
-  return 0.07 * price * (1 - price);
+  return takerFeeRate * price * (1 - price);
 }
 
-function buildEvalAndHealthBundle(repoRoot, dataDir) {
-  const envFlags = readEnvFlags(path.join(repoRoot, 'bot', '.env'));
+function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
+  const envFlags = readAssetEnvFlags(repoRoot, spec);
+  const takerFeeRate = envFlags.takerFeeRate ?? spec.takerFeeRate;
   const state = readJsonSafe(path.join(dataDir, 'state.json'));
   const rawJournal = readJsonLinesSafe(path.join(dataDir, 'trade_journal.jsonl'));
   const trades = rawJournal.map(sanitizeTradeEntry).filter(Boolean);
@@ -604,7 +646,7 @@ function buildEvalAndHealthBundle(repoRoot, dataDir) {
 
     if (t.tokenPrice != null && t.tokenPrice > 0 && t.tokenPrice < 1) {
       sumPrices += t.tokenPrice;
-      sumBreakeven += t.tokenPrice + polyTakerFeePerShare(t.tokenPrice);
+      sumBreakeven += t.tokenPrice + polyTakerFeePerShare(t.tokenPrice, takerFeeRate);
       priceCount++;
     }
     if (t.liveBasisUsd != null) basisSamples.push(t.liveBasisUsd);
@@ -677,7 +719,9 @@ function buildEvalAndHealthBundle(repoRoot, dataDir) {
   }
 
   return {
+    asset: spec.code,
     botMode: envFlags.dryRun === false ? 'LIVE' : envFlags.dryRun === true ? 'DRY_RUN' : 'PAPER / ENV',
+    takerFeeRate,
     evalWindowStart: envFlags.evalWindowStart,
     evalTargetTrades: envFlags.evalTargetTrades,
     hasLiveData: Boolean(state || trades.length > 0),
@@ -844,7 +888,7 @@ export function buildStage2Bundle(repoRoot, dataDir, activeModelId = null) {
   };
 }
 
-function buildQuantStackSummary(dataDir) {
+function buildQuantStackSummary(dataDir, spec = ASSET_SPECS[0], envFlags = {}) {
   const outcomesRaw = readJsonSafe(path.join(dataDir, 'jev_outcomes.json')) || {};
   const jevRows = readJsonLinesSafe(path.join(dataDir, 'jev_log.jsonl'));
   const journalRows = readJsonLinesSafe(path.join(dataDir, 'trade_journal.jsonl'));
@@ -928,20 +972,21 @@ function buildQuantStackSummary(dataDir) {
     pnlUsd: +c.pnlUsd.toFixed(2),
   }));
 
-  const mlCalActive = nMl < 100 || (rawMlBrier != null && mktMlBrier != null && rawMlBrier <= mktMlBrier);
-  const jevVetoActive = nV5 < 100 || (v5SkillPct != null && v5SkillPct > 0);
+  const jevDisabledForAsset = spec.code !== 'BTC' && (envFlags.jevEnabled === false || jevRows.length === 0);
+  const mlCalActive = !jevDisabledForAsset && (nMl < 100 || (rawMlBrier != null && mktMlBrier != null && rawMlBrier <= mktMlBrier));
+  const jevVetoActive = !jevDisabledForAsset && (nV5 < 100 || (v5SkillPct != null && v5SkillPct > 0));
 
   return {
     onlineCalibration: {
-      mode: mlCalActive ? 'ACTIVE' : 'DEMOTED (BRIER GUARD)',
+      mode: jevDisabledForAsset ? 'STANDBY' : mlCalActive ? 'ACTIVE' : 'DEMOTED (BRIER GUARD)',
       windows: mlHist.length,
       evalSamples: nMl,
       rawMlBrier,
       mktBrier: mktMlBrier,
-      ready: mlHist.length >= 50 && mlCalActive,
+      ready: !jevDisabledForAsset && mlHist.length >= 50 && mlCalActive,
     },
     jevV5: {
-      mode: jevVetoActive ? 'ACTIVE (VETO)' : 'DEMOTED (BRIER GUARD)',
+      mode: jevDisabledForAsset ? 'DISABLED' : jevVetoActive ? 'ACTIVE (VETO)' : 'DEMOTED (BRIER GUARD)',
       windows: nV5,
       target: 150,
       bayesBrier: v5BayesBrier,
@@ -950,7 +995,7 @@ function buildQuantStackSummary(dataDir) {
       dirHits: v5DirHits,
       dirTotal: v5DirTotal,
       dirAccPct: v5DirAccPct,
-      ready: nV5 >= 150 && (v5SkillPct ?? -1) > 0,
+      ready: !jevDisabledForAsset && nV5 >= 150 && (v5SkillPct ?? -1) > 0,
     },
     metaLabeler: {
       mode: 'SHADOW',
@@ -962,17 +1007,21 @@ function buildQuantStackSummary(dataDir) {
     engines: [
       {
         name: 'Online Recency Platt Calibration',
-        status: mlCalActive ? 'ACTIVE' : 'DEMOTED',
-        detail: mlCalActive
-          ? '300-window recency Platt + Rolling Brier Self-Guard'
-          : `Auto-paused by Brier Guard (ML ${rawMlBrier} > Mkt ${mktMlBrier} over last ${nMl}w)`,
+        status: jevDisabledForAsset ? 'STANDBY' : mlCalActive ? 'ACTIVE' : 'DEMOTED',
+        detail: jevDisabledForAsset
+          ? `No JEV outcome feed on ${spec.code} — static 4-Phase Power-θ active`
+          : mlCalActive
+            ? '300-window recency Platt + Rolling Brier Self-Guard'
+            : `Auto-paused by Brier Guard (ML ${rawMlBrier} > Mkt ${mktMlBrier} over last ${nMl}w)`,
       },
       {
         name: 'JEV v5 Bayesian + Debate Veto',
-        status: jevVetoActive ? 'ACTIVE' : 'DEMOTED',
-        detail: jevVetoActive
-          ? '8-question TypeSafe System One + Rolling 100-win Brier Guard'
-          : `Veto auto-paused by Brier Guard (skill ${v5SkillPct}% <= 0% over ${nV5}w)`,
+        status: jevDisabledForAsset ? 'DISABLED' : jevVetoActive ? 'ACTIVE' : 'DEMOTED',
+        detail: jevDisabledForAsset
+          ? '$0/mo mode — JEV_ENABLED=false'
+          : jevVetoActive
+            ? '8-question TypeSafe System One + Rolling 100-win Brier Guard'
+            : `Veto auto-paused by Brier Guard (skill ${v5SkillPct}% <= 0% over ${nV5}w)`,
       },
       { name: 'Compound Anomaly Guards (11c, 20h–20j)', status: 'ACTIVE', detail: 'Moderate thin ML edge + Squeeze-Flip + Skew-JEV-Hybrid (0 FP)' },
       { name: 'Step-Compounding + Drawdown Guard', status: 'ACTIVE', detail: 'Tiered caps + peak-drawdown step-down + MAX_DAILY_LOSS 15%' },
@@ -988,29 +1037,50 @@ export function buildStudySite(options = {}) {
   const dataDir = path.resolve(options.dataDir || path.join(root, 'bot', 'data'));
   const outDir = path.resolve(options.outDir || path.join(root, 'study-dist'));
   const onlyIfChanged = Boolean(options.onlyIfChanged);
+  const resolvedDataDirs = Object.fromEntries(
+    ASSET_SPECS.map((spec) => [spec.code, resolveAssetDataDir(root, dataDir, spec, options.assetDataDirs)]),
+  );
 
   const watched = [
     path.join(root, 'UPDATES.md'),
     path.join(root, 'ml_registry', 'journal.jsonl'),
     path.join(root, 'ml_registry', 'MODELS.md'),
+    path.join(root, 'ml_registry_eth', 'journal.jsonl'),
+    path.join(root, 'ml_registry_eth', 'MODELS.md'),
+    path.join(root, 'ml_registry_sol', 'journal.jsonl'),
+    path.join(root, 'ml_registry_sol', 'MODELS.md'),
     path.join(root, 'analysis'),
     path.join(root, 'study-site'),
     path.join(root, 'scripts', 'build-study-site.mjs'),
     path.join(root, 'scripts', 'study'),
     path.join(root, 'public', 'ml', 'hybrid_residual_v4.json'),
-    path.join(dataDir, 'model_profiles.json'),
-    path.join(dataDir, 'state.json'),
-    path.join(dataDir, 'trade_journal.jsonl'),
-    path.join(dataDir, 'jev_log.jsonl'),
-    path.join(dataDir, 'jev_outcomes.json'),
-    path.join(dataDir, 'ptb_health.jsonl'),
-    path.join(dataDir, 'calibration_study.json'),
-    path.join(dataDir, 'shadow_decision_study.json'),
-    path.join(dataDir, 'jev_target_study.json'),
-    path.join(dataDir, 'jev_stack_study.json'),
-    path.join(dataDir, 'global_risk_study.json'),
-    path.join(dataDir, 'tape_coverage_study.json'),
-    path.join(dataDir, 'stage2_pipeline_v4_study.json'),
+    path.join(root, 'public', 'ml-eth', 'norm_browser.json'),
+    path.join(root, 'public', 'ml-sol', 'norm_browser.json'),
+    path.join(root, 'bot', '.env.eth'),
+    path.join(root, 'bot', '.env.sol'),
+    ...ASSET_SPECS.flatMap((spec) => {
+      const ad = resolvedDataDirs[spec.code];
+      const base = [
+        path.join(ad, 'model_profiles.json'),
+        path.join(ad, 'state.json'),
+        path.join(ad, 'trade_journal.jsonl'),
+        path.join(ad, 'ptb_health.jsonl'),
+      ];
+      if (spec.code === 'BTC') {
+        base.push(
+          path.join(ad, 'jev_log.jsonl'),
+          path.join(ad, 'jev_outcomes.json'),
+          path.join(ad, 'calibration_study.json'),
+          path.join(ad, 'shadow_decision_study.json'),
+          path.join(ad, 'jev_target_study.json'),
+          path.join(ad, 'jev_stack_study.json'),
+          path.join(ad, 'global_risk_study.json'),
+          path.join(ad, 'tape_coverage_study.json'),
+          path.join(ad, 'stage2_pipeline_v4_study.json'),
+        );
+      }
+      return base;
+    }),
   ];
 
   const sigPath = path.join(outDir, '.build-sig.txt');
@@ -1025,91 +1095,99 @@ export function buildStudySite(options = {}) {
   const generatedAt = new Date().toISOString();
   const git = gitMeta(root);
   const updates = parseUpdatesMd(readTextSafe(path.join(root, 'UPDATES.md')) || '');
-  const modelProfiles = readJsonSafe(path.join(dataDir, 'model_profiles.json'));
-  const modelsBundle = buildModelsBundle(root, dataDir, modelProfiles);
-  const studiesBundle = buildStudiesBundle(root, dataDir, outDir, modelsBundle.journalNotes);
-  const evalBundle = buildEvalAndHealthBundle(root, dataDir);
-  const settledTrades = Array.isArray(evalBundle._settledTrades) ? evalBundle._settledTrades : [];
-  delete evalBundle._settledTrades;
-  const activeModel = modelsBundle.models.find((m) => m.id === modelsBundle.activeModelId) || modelsBundle.models[0] || null;
-  const stage2Bundle = buildStage2Bundle(root, dataDir, activeModel?.id ?? null);
-  const quantStack = buildQuantStackSummary(dataDir);
-  const edgeProof = computeEdgeProof(settledTrades);
   const targetMcPaths = Math.max(10, Math.min(1_000_000, Math.round(Number(options.monteCarloPaths ?? MC_DEFAULT_PATHS))));
-  const mcCacheKey = crypto.createHash('sha256').update(JSON.stringify({
-    v: MC_CACHE_VERSION,
-    nPaths: targetMcPaths,
-    startBankroll: evalBundle.bankroll,
-    trades: settledTrades.map((t) => [t.pnl, t.cost, t.tokenPrice, t.outcome, t.isMaker, t.exitedAt]),
-  })).digest('hex').slice(0, 24);
 
-  const existingMcPath = path.join(outDir, 'data', 'montecarlo.json');
-  const cachedMc = readJsonSafe(existingMcPath);
-  let mcBundle = null;
-  if (
-    cachedMc
-    && cachedMc.cacheKey === mcCacheKey
-    && cachedMc.nPaths === targetMcPaths
-    && cachedMc.available === (settledTrades.length > 0)
-  ) {
-    mcBundle = cachedMc;
-  } else {
-    if (targetMcPaths > 25_000 && options.preferNative !== false) {
-      mcBundle = buildMonteCarloBundleNative(settledTrades, {
-        startBankroll: evalBundle.bankroll,
-        nPaths: targetMcPaths,
-        generatedAt,
-      });
-    }
-    if (!mcBundle) {
-      mcBundle = buildMonteCarloBundle(settledTrades, {
-        startBankroll: evalBundle.bankroll,
-        nPaths: targetMcPaths,
-        generatedAt,
-      });
-    }
-    mcBundle.cacheKey = mcCacheKey;
-  }
+  const builtByAsset = [];
+  let studiesBundle = null;
+  let btcStage2Bundle = null;
 
-  const pickSnap = (scen, h) => {
-    const row = scen?.horizons?.[h];
-    if (!row) return null;
-    return {
-      p5: row.p5,
-      cvar95Final: row.cvar95Final,
-      p50: row.p50,
-      p95: row.p95,
-      mean: row.mean,
-      probProfitPct: row.probProfitPct,
-      probDoublePct: row.probDoublePct,
-      p95MaxDdPct: row.p95MaxDdPct,
-      cvar95MaxDdPct: row.cvar95MaxDdPct,
-      probRuinHalfPct: row.probRuinHalfPct,
+  for (const spec of ASSET_SPECS) {
+    const assetDir = resolvedDataDirs[spec.code];
+    const envFlags = readAssetEnvFlags(root, spec);
+    const modelProfiles = readJsonSafe(path.join(assetDir, 'model_profiles.json'));
+    const modelsBundle = buildModelsBundle(root, assetDir, modelProfiles, spec);
+    if (spec.code === 'BTC') {
+      studiesBundle = buildStudiesBundle(root, assetDir, outDir, modelsBundle.journalNotes);
+    }
+    const evalBundle = buildEvalAndHealthBundle(root, assetDir, spec);
+    const settledTrades = Array.isArray(evalBundle._settledTrades) ? evalBundle._settledTrades : [];
+    delete evalBundle._settledTrades;
+    const activeModel = modelsBundle.models.find((m) => m.id === modelsBundle.activeModelId) || modelsBundle.models[0] || null;
+    const stage2Bundle = spec.code === 'BTC' ? buildStage2Bundle(root, assetDir, activeModel?.id ?? null) : { available: false };
+    if (spec.code === 'BTC') btcStage2Bundle = stage2Bundle;
+    const quantStack = buildQuantStackSummary(assetDir, spec, envFlags);
+    const edgeProof = computeEdgeProof(settledTrades, { takerFeeRate: evalBundle.takerFeeRate });
+
+    const mcCacheKey = crypto.createHash('sha256').update(JSON.stringify({
+      v: MC_CACHE_VERSION,
+      asset: spec.code,
+      nPaths: targetMcPaths,
+      startBankroll: evalBundle.bankroll,
+      trades: settledTrades.map((t) => [t.pnl, t.cost, t.tokenPrice, t.outcome, t.isMaker, t.exitedAt]),
+    })).digest('hex').slice(0, 24);
+
+    const existingMcPath = path.join(outDir, 'data', `montecarlo${spec.suffix}.json`);
+    const cachedMc = readJsonSafe(existingMcPath);
+    let mcBundle = null;
+    if (
+      cachedMc
+      && cachedMc.cacheKey === mcCacheKey
+      && cachedMc.nPaths === targetMcPaths
+      && cachedMc.available === (settledTrades.length > 0)
+    ) {
+      mcBundle = cachedMc;
+    } else {
+      if (settledTrades.length > 0 && targetMcPaths > 25_000 && options.preferNative !== false) {
+        mcBundle = buildMonteCarloBundleNative(settledTrades, {
+          startBankroll: evalBundle.bankroll,
+          nPaths: targetMcPaths,
+          generatedAt,
+        });
+      }
+      if (!mcBundle) {
+        mcBundle = buildMonteCarloBundle(settledTrades, {
+          startBankroll: evalBundle.bankroll,
+          nPaths: targetMcPaths,
+          generatedAt,
+        });
+      }
+      mcBundle.cacheKey = mcCacheKey;
+    }
+
+    const pickSnap = (scen, h) => {
+      const row = scen?.horizons?.[h];
+      if (!row) return null;
+      return {
+        p5: row.p5,
+        cvar95Final: row.cvar95Final,
+        p50: row.p50,
+        p95: row.p95,
+        mean: row.mean,
+        probProfitPct: row.probProfitPct,
+        probDoublePct: row.probDoublePct,
+        p95MaxDdPct: row.p95MaxDdPct,
+        cvar95MaxDdPct: row.cvar95MaxDdPct,
+        probRuinHalfPct: row.probRuinHalfPct,
+      };
     };
-  };
-  const defaultMcScen = mcBundle.available
-    ? (mcBundle.scenarios.find((s) => s.id === mcBundle.defaultScenarioId) || mcBundle.scenarios[0] || null)
-    : null;
-  const monteCarloSummary = mcBundle.available && defaultMcScen ? {
-    available: true,
-    nPaths: mcBundle.nPaths,
-    defaultScenarioId: mcBundle.defaultScenarioId,
-    defaultHorizon: mcBundle.defaultHorizon,
-    currentBankroll: mcBundle.currentBankroll,
-    stats: mcBundle.stats,
-    snapshots: {
-      1000: pickSnap(defaultMcScen, 1000),
-      5000: pickSnap(defaultMcScen, 5000),
-      10000: pickSnap(defaultMcScen, 10000),
-    },
-  } : { available: false, nPaths: mcBundle.nPaths };
+    const defaultMcScen = mcBundle.available
+      ? (mcBundle.scenarios.find((s) => s.id === mcBundle.defaultScenarioId) || mcBundle.scenarios[0] || null)
+      : null;
+    const monteCarloSummary = mcBundle.available && defaultMcScen ? {
+      available: true,
+      nPaths: mcBundle.nPaths,
+      defaultScenarioId: mcBundle.defaultScenarioId,
+      defaultHorizon: mcBundle.defaultHorizon,
+      currentBankroll: mcBundle.currentBankroll,
+      stats: mcBundle.stats,
+      snapshots: {
+        1000: pickSnap(defaultMcScen, 1000),
+        5000: pickSnap(defaultMcScen, 5000),
+        10000: pickSnap(defaultMcScen, 10000),
+      },
+    } : { available: false, nPaths: mcBundle.nPaths };
 
-  const sitePayload = {
-    generatedAt,
-    git,
-    botMode: evalBundle.botMode,
-    activeModelId: modelsBundle.activeModelId,
-    activeModelSummary: activeModel ? {
+    const activeModelSummary = activeModel ? {
       id: activeModel.id,
       status: activeModel.status,
       featurePipeline: activeModel.featurePipeline,
@@ -1129,38 +1207,87 @@ export function buildStudySite(options = {}) {
         valAcc: stage2Bundle.liveHybridArtifact.metrics?.hybrid_val_acc ?? null,
         valEce: stage2Bundle.liveHybridArtifact.metrics?.hybrid_val_ece ?? null,
       } : null,
-    } : null,
-    currentStatus: {
-      lastUpdated: updates.lastUpdated,
-      rows: updates.statusRows,
-    },
-    eval: evalBundle,
-    quantStack,
-    edgeProof,
-    monteCarloSummary,
-    stage2Available: stage2Bundle.available,
-    counts: {
-      models: modelsBundle.models.length,
-      studies: studiesBundle.reports.length,
-      quantStudies: Object.keys(studiesBundle.quantStudies).length,
-      updates: updates.entries.length,
-    },
-  };
+    } : null;
 
-  fs.writeFileSync(path.join(outDir, 'data', 'site.json'), JSON.stringify(sitePayload, null, 2));
-  fs.writeFileSync(path.join(outDir, 'data', 'models.json'), JSON.stringify(modelsBundle, null, 2));
+    builtByAsset.push({
+      spec,
+      modelsBundle,
+      evalBundle,
+      quantStack,
+      edgeProof,
+      stage2Bundle,
+      mcBundle,
+      monteCarloSummary,
+      activeModelSummary,
+    });
+  }
+
+  const assetsOverview = builtByAsset.map((b) => ({
+    code: b.spec.code,
+    botMode: b.evalBundle.botMode,
+    bankroll: b.evalBundle.bankroll,
+    startBankroll: b.evalBundle.startBankroll,
+    netPnl: b.evalBundle.netPnl,
+    totalTrades: b.evalBundle.totalTrades,
+    wins: b.evalBundle.wins,
+    losses: b.evalBundle.losses,
+    winRatePct: b.evalBundle.winRatePct,
+    activeModelId: b.modelsBundle.activeModelId,
+    ensembleAcc: b.activeModelSummary?.ensembleAcc ?? null,
+    ensembleAuc: b.activeModelSummary?.ensembleAuc ?? null,
+    brierSkillVsMarket: b.activeModelSummary?.brierSkillVsMarket ?? null,
+    ptbExactPct: b.evalBundle.ptbHealth?.exactPct ?? null,
+    takerFeeRate: b.evalBundle.takerFeeRate,
+  }));
+
+  for (const b of builtByAsset) {
+    const sitePayload = {
+      asset: b.spec.code,
+      assets: assetsOverview,
+      generatedAt,
+      git,
+      botMode: b.evalBundle.botMode,
+      activeModelId: b.modelsBundle.activeModelId,
+      activeModelSummary: b.activeModelSummary,
+      currentStatus: {
+        lastUpdated: updates.lastUpdated,
+        rows: updates.statusRows,
+      },
+      eval: b.evalBundle,
+      quantStack: b.quantStack,
+      edgeProof: b.edgeProof,
+      monteCarloSummary: b.monteCarloSummary,
+      stage2Available: b.stage2Bundle.available,
+      counts: {
+        models: b.modelsBundle.models.length,
+        studies: studiesBundle.reports.length,
+        quantStudies: Object.keys(studiesBundle.quantStudies).length,
+        updates: updates.entries.length,
+      },
+    };
+    fs.writeFileSync(path.join(outDir, 'data', `site${b.spec.suffix}.json`), JSON.stringify(sitePayload, null, 2));
+    fs.writeFileSync(path.join(outDir, 'data', `models${b.spec.suffix}.json`), JSON.stringify(b.modelsBundle, null, 2));
+    fs.writeFileSync(path.join(outDir, 'data', `montecarlo${b.spec.suffix}.json`), JSON.stringify(b.mcBundle));
+  }
+
   fs.writeFileSync(path.join(outDir, 'data', 'studies.json'), JSON.stringify(studiesBundle, null, 2));
   fs.writeFileSync(path.join(outDir, 'data', 'updates.json'), JSON.stringify(updates, null, 2));
-  fs.writeFileSync(path.join(outDir, 'data', 'stage2.json'), JSON.stringify(stage2Bundle, null, 2));
-  fs.writeFileSync(path.join(outDir, 'data', 'montecarlo.json'), JSON.stringify(mcBundle));
+  fs.writeFileSync(path.join(outDir, 'data', 'stage2.json'), JSON.stringify(btcStage2Bundle, null, 2));
   fs.writeFileSync(sigPath, sig);
 
+  const btcBuilt = builtByAsset[0];
   return {
     skipped: false,
     outDir,
     generatedAt,
-    counts: sitePayload.counts,
-    activeModelId: sitePayload.activeModelId,
+    counts: {
+      models: btcBuilt.modelsBundle.models.length,
+      studies: studiesBundle.reports.length,
+      quantStudies: Object.keys(studiesBundle.quantStudies).length,
+      updates: updates.entries.length,
+    },
+    activeModelId: btcBuilt.modelsBundle.activeModelId,
+    assets: assetsOverview.map((a) => a.code),
   };
 }
 

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>POLY//15 Study — ML Reports, Experiments & Live Eval Portal</title>
     <meta name="theme-color" content="#040810" />
-    <meta name="description" content="Public visual research portal for POLY//15 BTC 15m: ML experiments, calibration curves, quantitative studies, changelog, and sanitized paper evaluation progress." />
+    <meta name="description" content="Public visual research portal for POLY//15 BTC / ETH / SOL 15m: ML experiments, calibration curves, quantitative studies, changelog, and sanitized paper evaluation progress." />
     <link rel="icon" href="./favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="./brand/favicon-32.png" />
@@ -33,11 +33,16 @@
         </nav>
 
         <div class="topbar__actions">
+          <div class="segmented" id="asset-switcher" role="tablist" aria-label="Select market">
+            <button class="seg is-active" data-asset="BTC" role="tab" aria-selected="true">BTC</button>
+            <button class="seg" data-asset="ETH" role="tab" aria-selected="false">ETH</button>
+            <button class="seg" data-asset="SOL" role="tab" aria-selected="false">SOL</button>
+          </div>
           <span class="pill" id="pill-mode">—</span>
           <span class="pill pill--cyan" id="pill-model">—</span>
           <span class="pill pill--live" id="pill-autosync" title="Auto-syncs every 60s when new bot trades settle">AUTO-SYNC</span>
           <button class="btn btn--ghost" id="btn-refresh" title="Reload published JSON data">Refresh</button>
-          <a class="btn btn--primary" href="https://poly15.dollarkilat.xyz/" target="_blank" rel="noopener noreferrer">Terminal ↗</a>
+          <a class="btn btn--primary" id="link-terminal" href="https://poly15.dollarkilat.xyz/" target="_blank" rel="noopener noreferrer">Terminal ↗</a>
         </div>
       </div>
     </header>
@@ -47,13 +52,14 @@
 
       <!-- TAB 1: OVERVIEW & PAPER EVAL -->
       <section class="view" data-view="overview">
+        <div class="asset-strip" id="multi-asset-strip"></div>
         <div class="kpi-grid" id="overview-kpis"></div>
 
         <div class="grid-2">
           <article class="card">
             <div class="card__head">
               <div>
-                <h2 class="card__title">$100 Fresh Evaluation — Equity &amp; PnL Curve</h2>
+                <h2 class="card__title" id="equity-title">$100 Fresh Evaluation — Equity &amp; PnL Curve</h2>
                 <p class="card__sub" id="equity-sub">Cumulative balance across settled evaluation trades</p>
               </div>
               <span class="badge badge--emerald" id="equity-badge">LIVE SYNC</span>
@@ -100,7 +106,7 @@
             <div class="card__head">
               <div>
                 <h2 class="card__title">Breakdown by Phase, Side &amp; Model</h2>
-                <p class="card__sub">Settled trades win rate &amp; PnL split (CLOB V2 taker fee)</p>
+                <p class="card__sub" id="breakdown-sub">Settled trades win rate &amp; PnL split (CLOB V2 taker fee)</p>
               </div>
             </div>
             <div id="eval-breakdown"></div>
@@ -301,7 +307,7 @@
           <article class="card">
             <div class="card__head">
               <div>
-                <h2 class="card__title">27-Model Evolution Timeline (v1 → v2 → v3)</h2>
+                <h2 class="card__title" id="models-evo-title">27-Model Evolution Timeline (v1 → v2 → v3)</h2>
                 <p class="card__sub">Chronological test Accuracy &amp; ROC-AUC across look-ahead fix boundary</p>
               </div>
             </div>
@@ -467,7 +473,7 @@
         <article class="card">
           <div class="card__head">
             <div>
-              <h2 class="card__title">Full Model Registry Ledger (27 Registered Models)</h2>
+              <h2 class="card__title" id="models-ledger-title">Full Model Registry Ledger (27 Registered Models)</h2>
               <p class="card__sub">All pipeline v2/v3 models plus toggleable v1 historical archive</p>
             </div>
             <button class="btn btn--ghost" id="btn-toggle-legacy">Show v1 Archive</button>
@@ -490,6 +496,7 @@
 
         <section class="kpi-grid" id="stage2-kpis"></section>
 
+        <div id="stage2-details" class="view">
         <div class="grid-2">
           <article class="card">
             <div class="card__head">
@@ -574,6 +581,7 @@
             </div>
             <div class="table-wrap" id="stage2-hybrid-table"></div>
           </article>
+        </div>
         </div>
       </section>
 

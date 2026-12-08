@@ -58,18 +58,21 @@ function sessionFromTs(tsMs) {
   return 'US';
 }
 
-function takerFeeUsd(shares, price) {
-  return shares * 0.07 * price * (1 - price);
+function takerFeeUsd(shares, price, feeRate = 0.05) {
+  return shares * feeRate * price * (1 - price);
 }
 
 /**
  * Compute full 6-Check Edge Proof from chronologically ordered settled trades.
  * @param {Array<object>} rawTrades
- * @param {{ shuffles?: number, rollingWindow?: number }} opts
+ * @param {{ shuffles?: number, rollingWindow?: number, takerFeeRate?: number }} opts
  */
 export function computeEdgeProof(rawTrades, opts = {}) {
   const nShuffles = Math.max(200, Math.min(10000, Math.round(Number(opts.shuffles) || 2000)));
   const rollingWin = Math.max(10, Math.round(Number(opts.rollingWindow) || 30));
+  const takerFeeRate = Number.isFinite(Number(opts.takerFeeRate)) && Number(opts.takerFeeRate) >= 0
+    ? Number(opts.takerFeeRate)
+    : 0.05;
 
   const trades = (Array.isArray(rawTrades) ? rawTrades : [])
     .filter((t) => t && typeof t.pnl === 'number' && Number.isFinite(t.pnl))
@@ -131,7 +134,7 @@ export function computeEdgeProof(rawTrades, opts = {}) {
 
   const nullParams = trades.map((t) => {
     const shares = t.cost / t.price;
-    const fee = t.isMaker ? 0 : takerFeeUsd(shares, t.price);
+    const fee = t.isMaker ? 0 : takerFeeUsd(shares, t.price, takerFeeRate);
     const winPnl = shares * (1 - t.price) - fee;
     const lossPnl = -t.cost - fee;
     const pThresh = Math.floor(t.price * 4294967296);

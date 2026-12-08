@@ -293,3 +293,23 @@ tr:hover td { background: rgba(148, 163, 184, 0.04); }
   background: rgba(34, 211, 238, 0.1);
   border-bottom-color: rgba(34, 211, 238, 0.35);
 }
+
+.asset-strip {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+}
+@media (max-width: 780px) { .asset-strip { grid-template-columns: 1fr; } }
+.asset-card {
+  text-align: left; cursor: pointer; color: var(--text);
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.asset-card:hover { border-color: rgba(34, 211, 238, 0.45); }
+.asset-card.is-active {
+  border-color: var(--cyan); background: rgba(34, 211, 238, 0.08);
+}
+.asset-card__top {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; margin-bottom: 4px;
+}
+.asset-card__val { font-family: var(--font-mono); font-size: 1.08rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.asset-card__sub { font-family: var(--font-mono); font-size: 0.71rem; color: var(--text-muted); margin-top: 3px; }

@@ -192,7 +192,7 @@ DOCS_ONLY=1
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
-    analysis/*|docs/*|ml_registry/*|study-site/*|.github/*|UPDATES.md|README.md|CLAUDE.md|*.md|scripts/build-study-site.mjs|scripts/study/*) ;;
+    analysis/*|docs/*|ml_registry/*|ml_registry_eth/*|ml_registry_sol/*|study-site/*|.github/*|UPDATES.md|README.md|CLAUDE.md|*.md|scripts/build-study-site.mjs|scripts/study/*) ;;
     *) DOCS_ONLY=0; break ;;
   esac
 done <<< "$CHANGED"

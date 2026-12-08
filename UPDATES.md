@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-08 — Multi-Asset Public Study Portal (`poly15-study.dollarkilat.xyz`: BTC | ETH | SOL) & Fee Alignment
+
+- **Multi-Asset Static Builder ([scripts/build-study-site.mjs](scripts/build-study-site.mjs)) & Taker Fee Fix ([scripts/study/edgeProof.mjs](scripts/study/edgeProof.mjs)):**
+  - Extended `buildStudySite()` across `ASSET_SPECS` (`BTC`, `ETH`, `SOL`) reading per-asset data dirs (`bot/data`, `bot/data-eth`, `bot/data-sol`), isolated ML registries (`ml_registry/`, `ml_registry_eth/`, `ml_registry_sol/`), and asset `.env`/`.env.eth`/`.env.sol` overrides while keeping BTC output paths (`data/site.json`, `data/models.json`, `data/montecarlo.json`, `data/stage2.json`) identical for backward compatibility.
+  - Emits per-asset bundles (`site-eth.json`, `models-eth.json`, `montecarlo-eth.json`, `site-sol.json`, `models-sol.json`, `montecarlo-sol.json`) plus a shared `assets` overview array and per-asset file watchers for `--only-if-changed`.
+  - Replaced stale `0.07` fee assumptions in `polyTakerFeePerShare()` and `edgeProof.mjs` with asset-accurate `POLY_TAKER_FEE_RATE` defaults (`0.05` BTC / `0.01` ETH & SOL), and marked ETH/SOL Quant Stack JEV/OnlineCal rows as `DISABLED`/`STANDBY` when `JEV_ENABLED=false`.
+- **Interactive Market Switcher UI ([study-site/index.html](study-site/index.html), [study-site/app.js](study-site/app.js), [study-site/styles.css](study-site/styles.css)):**
+  - Added header `BTC | ETH | SOL` switcher (`?market=ETH|SOL` + `localStorage`), clickable 3-asset summary cards on Overview, race-guarded per-asset JSON fetching + 60s auto-sync, dynamic `Terminal ↗` deep-link, asset-aware evolution/ledger headings, and clean Stage 2 handling for ETH/SOL while collecting 1 Hz tape.
+- **Deploy & Tests ([scripts/auto-deploy.sh](scripts/auto-deploy.sh), [bot/src/\_\_tests\_\_/studySiteBuilder.test.ts](bot/src/__tests__/studySiteBuilder.test.ts)):**
+  - Included `ml_registry_eth/*` and `ml_registry_sol/*` in the docs/study-only fast rebuild path in `auto-deploy.sh`, and added Vitest coverage for ETH/SOL bundle output, `0.01` breakeven fee math, and `--only-if-changed` cache invalidation.
+
 ## 2026-12-08 — Multi-Asset Kalman/Toxicity Scaling, Multi-Bot Watchdog, UI Asset Polish & Feedback Isolation
 
 - **Price-Proportional Kalman & Cancel-on-Toxicity (`bot/src/engines/settlePrice.ts`, `makerFillGate.ts`, `limitOrderManager.ts`, `tradePipeline.ts`, `loop.ts`):**
@@ -696,7 +707,7 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 18:35 WIB_
+_Last updated: 2026-12-08 20:10 WIB_
 
 | Area | State |
 |---|---|
@@ -715,7 +726,7 @@ _Last updated: 2026-12-08 18:35 WIB_
 | TWAP / Oracle Feed | **PolyBolt primary (`price.crypto.twap` + `price.crypto`)** active on all 3 bots (`btcusd`, `ethusd`, `solusd`), stacked `--env-file=.env` + `.env.{eth,sol}` |
 | Telegram Alerts | **Asset-aware (`BTC15m`, `ETH15m`, `SOL15m`) + `TELEGRAM_NOTIFY_TRADES=true` on all 3 bots** w/ `?market=ETH\|SOL` deep-link buttons |
 | Dashboard | https://poly15.dollarkilat.xyz/ · **Header Market Switcher (`BTC \| ETH \| SOL` → `/ws`, `/ws-eth`, `/ws-sol`)** · 5 Terminal Desks · 17 widgets |
-| Study portal | https://poly15-study.dollarkilat.xyz/ · Auto-synced 60s (`poly15-study-refresh.timer`) |
+| Study portal | https://poly15-study.dollarkilat.xyz/ · **Multi-Asset (`BTC \| ETH \| SOL`)** · Auto-synced 60s (`poly15-study-refresh.timer`) |
 | Services & Timers | `polybtc15-bot`, `polyeth15-bot`, `polysol15-bot`, `polybot-dashboard-auth`, `cloudflared-named`, `nginx`, `polybot-watchdog.timer` (all 3 bots), `poly15-study-refresh.timer` — all `active` (`poly-alt-tape.service` retired) |
 
 > This status block is the only section edited in place. Everything below is append-only.

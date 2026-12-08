@@ -16,7 +16,36 @@ import {
 } from './charts.js';
 import { runMonteCarloScenario } from './mc-engine.js';
 
+const VALID_ASSETS = ['BTC', 'ETH', 'SOL'];
+const ASSET_STORAGE_KEY = 'poly15_study_asset';
+
+function normalizeAsset(raw) {
+  const up = String(raw || '').trim().toUpperCase();
+  return VALID_ASSETS.includes(up) ? up : 'BTC';
+}
+
+function assetSuffix(asset) {
+  return asset === 'ETH' ? '-eth' : asset === 'SOL' ? '-sol' : '';
+}
+
+function getInitialAsset() {
+  try {
+    const q = new URLSearchParams(location.search).get('market');
+    if (q) {
+      const n = normalizeAsset(q);
+      localStorage.setItem(ASSET_STORAGE_KEY, n);
+      return n;
+    }
+    const saved = localStorage.getItem(ASSET_STORAGE_KEY);
+    if (saved) return normalizeAsset(saved);
+  } catch { /* ignore storage restrictions */ }
+  return 'BTC';
+}
+
+let loadSeq = 0;
+
 const state = {
+  activeAsset: getInitialAsset(),
   site: null,
   models: null,
   studies: null,
@@ -105,23 +134,87 @@ function setTab(tabName) {
   }
 }
 
+function setAsset(nextAsset) {
+  const target = normalizeAsset(nextAsset);
+  try { localStorage.setItem(ASSET_STORAGE_KEY, target); } catch { /* ignore */ }
+  try {
+    const u = new URL(location.href);
+    if (target === 'BTC') u.searchParams.delete('market');
+    else u.searchParams.set('market', target);
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  } catch { /* ignore */ }
+  if (state.activeAsset === target && state.site) return;
+  state.activeAsset = target;
+  state.selectedModelId = null;
+  state.mcCustomScenario = null;
+  state.mcBankrollEdited = false;
+  state.showLegacyModels = false;
+  syncAssetSwitcherUi();
+  loadAll();
+}
+
+function syncAssetSwitcherUi() {
+  document.querySelectorAll('#asset-switcher .seg').forEach((btn) => {
+    const active = btn.dataset.asset === state.activeAsset;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+}
+
 function renderHeader() {
   const { site } = state;
   if (!site) return;
+  syncAssetSwitcherUi();
   document.getElementById('hdr-meta').textContent =
-    `commit ${site.git?.sha || '—'} · updated ${fmtTime(site.generatedAt)}`;
+    `${state.activeAsset} 15m · commit ${site.git?.sha || '—'} · updated ${fmtTime(site.generatedAt)}`;
   const modePill = document.getElementById('pill-mode');
   modePill.textContent = site.botMode || 'PAPER';
   modePill.className = `pill ${site.botMode === 'LIVE' ? 'badge--emerald' : 'badge--amber'}`;
   document.getElementById('pill-model').textContent = site.activeModelId || 'no model';
+  const termLink = document.getElementById('link-terminal');
+  if (termLink) {
+    termLink.href = state.activeAsset === 'BTC'
+      ? 'https://poly15.dollarkilat.xyz/'
+      : `https://poly15.dollarkilat.xyz/?market=${state.activeAsset}`;
+  }
   document.getElementById('footer-build').textContent =
-    `Build: ${site.generatedAt} · Git ${site.git?.branch || 'main'}@${site.git?.sha || '?'} · Models ${site.counts?.models ?? 0} · Studies ${site.counts?.studies ?? 0}`;
+    `Build: ${site.generatedAt} · ${state.activeAsset} 15m · Git ${site.git?.branch || 'main'}@${site.git?.sha || '?'} · Models ${site.counts?.models ?? 0} · Studies ${site.counts?.studies ?? 0}`;
+}
+
+function renderAssetStrip(assets) {
+  const wrap = document.getElementById('multi-asset-strip');
+  if (!wrap) return;
+  wrap.replaceChildren();
+  if (!Array.isArray(assets) || assets.length === 0) return;
+
+  for (const a of assets) {
+    const isAct = a.code === state.activeAsset;
+    const btn = h('button', `asset-card ${isAct ? 'is-active' : ''}`);
+    const top = h('div', 'asset-card__top');
+    top.appendChild(h('span', isAct ? 'c-cyan' : null, `${a.code} 15m`));
+    const rec = a.winRatePct != null ? `${a.wins}W–${a.losses}L (${a.winRatePct}%)` : `${a.totalTrades || 0} tr`;
+    top.appendChild(h('span', (a.netPnl ?? 0) >= 0 ? 'c-pos' : 'c-neg', rec));
+    btn.appendChild(top);
+    const valCls = (a.netPnl ?? 0) >= 0 ? 'c-pos' : 'c-neg';
+    btn.appendChild(h('div', `asset-card__val ${valCls}`, `${fmtUsd(a.bankroll)} (${fmtUsd(a.netPnl, true)})`));
+    const mlTxt = a.ensembleAcc != null ? `ML ${(a.ensembleAcc * 100).toFixed(1)}% · Skill ${a.brierSkillVsMarket >= 0 ? '+' : ''}${(a.brierSkillVsMarket * 100).toFixed(1)}%` : (a.activeModelId || 'no model');
+    const ptbTxt = a.ptbExactPct != null ? ` · PTB ${a.ptbExactPct}%` : '';
+    btn.appendChild(h('div', 'asset-card__sub', `${mlTxt}${ptbTxt}`));
+    btn.addEventListener('click', () => setAsset(a.code));
+    wrap.appendChild(btn);
+  }
 }
 
 function renderOverview() {
   const { site } = state;
   const ev = site.eval;
   const am = site.activeModelSummary;
+  renderAssetStrip(site.assets);
+
+  const equityTitle = document.getElementById('equity-title');
+  if (equityTitle) equityTitle.textContent = `${state.activeAsset} 15m · $100 Fresh Evaluation — Equity & PnL Curve`;
+  const bdSub = document.getElementById('breakdown-sub');
+  if (bdSub) bdSub.textContent = `Settled trades win rate & PnL split (CLOB V2 taker fee ${ev.takerFeeRate ?? 0.05}·p·(1−p))`;
 
   const kpiWrap = document.getElementById('overview-kpis');
   kpiWrap?.replaceChildren();
@@ -249,7 +342,7 @@ function renderOverview() {
     rtt.appendChild(h('div', 'empty-state', 'No settled trades in the current dataset yet.'));
   } else {
     const rows = ev.recentTrades.map((t) => {
-      const slugLink = t.slug ? h('a', null, t.slug.replace('btc-updown-15m-', '15m-')) : h('span', null, '—');
+      const slugLink = t.slug ? h('a', null, t.slug.replace(/^(btc|eth|sol)-updown-15m-/i, (_, a) => `${a.toLowerCase()}-15m-`)) : h('span', null, '—');
       if (t.slug) { slugLink.href = `https://polymarket.com/event/${t.slug}`; slugLink.target = '_blank'; slugLink.rel = 'noopener noreferrer'; }
       return [
         fmtTime(t.exitedAt ?? t.ts),
@@ -818,19 +911,40 @@ function renderOosSection() {
   if (presetRows.length) {
     opWrap.appendChild(makeTable(['Model Config', 'Conf / Cap / Edge', 'Trades', 'WR', 'PnL', 'ROI', 'PF · Max DD'], presetRows));
   } else {
+    if (!sliceObj) {
+      document.getElementById('oos-slice-sub').textContent = 'No shared offline OOS sweep recorded for this asset yet.';
+    }
     opWrap.appendChild(h('div', 'empty-state', 'No preset sweep rows in this slice.'));
   }
 }
 
 function renderModelsLedger() {
   const { models } = state;
+  const allTimeline = models.timelineModels || [];
+  const v1Count = allTimeline.filter((m) => (m.featurePipeline ?? 1) < 2).length;
   const detailedMap = new Map((models.models || []).map((m) => [m.id, m]));
-  const srcList = state.showLegacyModels
-    ? [...(models.timelineModels || [])].reverse()
-    : [...(models.timelineModels || [])].reverse().filter((m) => (m.featurePipeline ?? 1) >= 2);
+  const srcList = state.showLegacyModels || v1Count === 0
+    ? [...allTimeline].reverse()
+    : [...allTimeline].reverse().filter((m) => (m.featurePipeline ?? 1) >= 2);
+
+  const evoTitle = document.getElementById('models-evo-title');
+  if (evoTitle) {
+    evoTitle.textContent = `${state.activeAsset} Model Evolution Timeline (${allTimeline.length} ${allTimeline.length === 1 ? 'Model' : 'Models'})`;
+  }
+  const ledgerTitle = document.getElementById('models-ledger-title');
+  if (ledgerTitle) {
+    ledgerTitle.textContent = `Full ${state.activeAsset} Model Registry Ledger (${allTimeline.length} Registered)`;
+  }
 
   const btn = document.getElementById('btn-toggle-legacy');
-  if (btn) btn.textContent = state.showLegacyModels ? `Hide v1 Archive (${models.timelineModels?.length || 0} total)` : `Show All 27 Incl. v1 Archive`;
+  if (btn) {
+    btn.classList.toggle('is-hidden', v1Count === 0);
+    if (v1Count > 0) {
+      btn.textContent = state.showLegacyModels
+        ? `Hide v1 Archive (${allTimeline.length} total)`
+        : `Show All ${allTimeline.length} Incl. v1 Archive`;
+    }
+  }
 
   const led = document.getElementById('models-ledger-table');
   led?.replaceChildren();
@@ -1066,11 +1180,27 @@ async function fetchJson(url) {
 function renderStage2Tab() {
   const s2 = state.stage2;
   const kpiWrap = document.getElementById('stage2-kpis');
+  const detailsWrap = document.getElementById('stage2-details');
+  const badge = document.getElementById('stage2-dataset-badge');
   kpiWrap?.replaceChildren();
-  if (!s2 || (!s2.coverage && !s2.study)) {
-    kpiWrap?.appendChild(h('div', 'empty-state', 'Stage 2 / Pipeline v4 bundle not available in this build.'));
+  if (!s2 || !s2.available || (!s2.coverage && !s2.study)) {
+    detailsWrap?.classList.add('is-hidden');
+    if (badge) badge.textContent = `${state.activeAsset} · Collecting 1 Hz Tape`;
+    const card = h('div', 'card');
+    card.style.gridColumn = '1 / -1';
+    card.appendChild(h('div', 'empty-state', `Pipeline v4 Hybrid Residual study & 54-day L2 replay are BTC-only right now. ${state.activeAsset} is actively collecting 1 Hz market tape.`));
+    if (state.activeAsset !== 'BTC') {
+      const act = h('div');
+      act.style.textAlign = 'center';
+      const sw = h('button', 'btn btn--primary btn--small', 'Switch to BTC Stage 2 →');
+      sw.addEventListener('click', () => setAsset('BTC'));
+      act.appendChild(sw);
+      card.appendChild(act);
+    }
+    kpiWrap?.appendChild(card);
     return;
   }
+  detailsWrap?.classList.remove('is-hidden');
 
   const cov = s2.coverage || {};
   const tot = cov.totals || {};
@@ -1081,7 +1211,6 @@ function renderStage2Tab() {
   const fin = st.final15_45sWindow || {};
   const hybArt = s2.liveHybridArtifact || null;
 
-  const badge = document.getElementById('stage2-dataset-badge');
   if (badge && cov.dateRange) {
     badge.textContent = hybArt?.activeMatch
       ? `${cov.dateRange.totalDays}d Tape · ${hybArt.id} LIVE`
@@ -1581,17 +1710,21 @@ function runCustomMonteCarlo() {
 }
 
 async function loadAll() {
+  const seq = ++loadSeq;
+  const asset = state.activeAsset;
+  const sfx = assetSuffix(asset);
   const errBox = document.getElementById('banner-error');
   try {
     errBox.classList.add('is-hidden');
     const [site, models, studies, updates, stage2, mc] = await Promise.all([
-      fetchJson('./data/site.json'),
-      fetchJson('./data/models.json'),
+      fetchJson(`./data/site${sfx}.json`),
+      fetchJson(`./data/models${sfx}.json`),
       fetchJson('./data/studies.json'),
       fetchJson('./data/updates.json'),
-      fetchJson('./data/stage2.json').catch(() => null),
-      fetchJson('./data/montecarlo.json').catch(() => null),
+      asset === 'BTC' ? fetchJson('./data/stage2.json').catch(() => null) : Promise.resolve(null),
+      fetchJson(`./data/montecarlo${sfx}.json`).catch(() => null),
     ]);
+    if (seq !== loadSeq) return;
     const prevTrades = state.mc?.stats?.nTrades;
     state.site = site;
     state.models = models;
@@ -1621,6 +1754,9 @@ async function loadAll() {
 }
 
 function wireEvents() {
+  document.querySelectorAll('#asset-switcher .seg').forEach((btn) => {
+    btn.addEventListener('click', () => setAsset(btn.dataset.asset));
+  });
   document.querySelectorAll('.tab').forEach((btn) => {
     btn.addEventListener('click', () => setTab(btn.dataset.tab));
   });
@@ -1710,13 +1846,14 @@ function wireEvents() {
 setInterval(async () => {
   if (document.hidden) return;
   try {
-    const fresh = await fetchJson('./data/site.json');
+    const fresh = await fetchJson(`./data/site${assetSuffix(state.activeAsset)}.json`);
     if (fresh?.generatedAt && fresh.generatedAt !== state.site?.generatedAt) {
       await loadAll();
     }
   } catch { /* retry next 60s tick */ }
 }, 60_000);
 
+syncAssetSwitcherUi();
 wireEvents();
 setTab(location.hash.replace('#', '') || 'overview');
 loadAll();

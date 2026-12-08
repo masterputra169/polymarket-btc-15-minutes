@@ -355,4 +355,89 @@ describe('parseUpdatesMd & buildStudySite', () => {
     expect(proof.breakIt.drop3.netPnl).toBeGreaterThan(0);
     expect(proof.checksPassed).toBeGreaterThanOrEqual(4);
   });
+
+  test('buildStudySite builds ETH & SOL bundles with isolated registries and 0.01 taker fee breakeven', { timeout: 25_000 }, () => {
+    const repoRoot = path.resolve(process.cwd());
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-multi-'));
+    const tmpBtc = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-btc-'));
+    const tmpEth = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-eth-'));
+    const tmpSol = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-sol-'));
+    try {
+      fs.writeFileSync(path.join(tmpBtc, 'state.json'), JSON.stringify({ bankroll: 100, currentPosition: null }));
+      fs.writeFileSync(path.join(tmpEth, 'state.json'), JSON.stringify({
+        bankroll: 98.93, startOfDayBankroll: 100, peakBankroll: 100, totalTrades: 2, wins: 1, losses: 1, currentPosition: null,
+      }));
+      fs.writeFileSync(path.join(tmpEth, 'trade_journal.jsonl'), [
+        {
+          _ts: 1796701000000,
+          entry: { side: 'DOWN', marketSlug: 'eth-updown-15m-1796700100', tokenPrice: 0.50, phase: 'MID', modelId: '20261208-p2-0f081c' },
+          exit: { outcome: 'DOWN', exitedAt: 1796701000000 },
+          analysis: { outcome: 'WIN', pnl: 2.09 },
+        },
+        {
+          _ts: 1796701900000,
+          entry: { side: 'DOWN', marketSlug: 'eth-updown-15m-1796701000', tokenPrice: 0.50, phase: 'MID', modelId: '20261208-p2-0f081c' },
+          exit: { outcome: 'UP', exitedAt: 1796701900000 },
+          analysis: { outcome: 'LOSS', pnl: -3.16 },
+        },
+      ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+      fs.writeFileSync(path.join(tmpSol, 'state.json'), JSON.stringify({ bankroll: 100, currentPosition: null }));
+
+      const res = buildStudySite({
+        root: repoRoot,
+        dataDir: tmpBtc,
+        assetDataDirs: { BTC: tmpBtc, ETH: tmpEth, SOL: tmpSol },
+        outDir: tmpOut,
+        monteCarloPaths: 200,
+      });
+      expect(res.skipped).toBe(false);
+      expect(res.assets).toEqual(['BTC', 'ETH', 'SOL']);
+
+      for (const f of ['site.json', 'site-eth.json', 'site-sol.json', 'models-eth.json', 'models-sol.json', 'montecarlo-eth.json', 'montecarlo-sol.json']) {
+        expect(fs.existsSync(path.join(tmpOut, 'data', f))).toBe(true);
+      }
+
+      const siteEth = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'site-eth.json'), 'utf8'));
+      const siteSol = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'site-sol.json'), 'utf8'));
+      const modelsEth = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'models-eth.json'), 'utf8'));
+      const modelsSol = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'models-sol.json'), 'utf8'));
+      const mcSol = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'montecarlo-sol.json'), 'utf8'));
+
+      expect(siteEth.asset).toBe('ETH');
+      expect(siteEth.activeModelId).toBe('20261208-p2-0f081c');
+      expect(siteEth.eval.takerFeeRate).toBe(0.01);
+      // Breakeven at p=0.50 with fee=0.01 is 0.50 + 0.01*0.25 = 50.25%
+      expect(siteEth.eval.breakevenWrPct).toBe(50.25);
+      expect(siteEth.assets.map((a: any) => a.code)).toEqual(['BTC', 'ETH', 'SOL']);
+      expect(modelsEth.activeModelId).toBe('20261208-p2-0f081c');
+
+      expect(siteSol.asset).toBe('SOL');
+      expect(siteSol.activeModelId).toBe('20261208-p2-0c8642');
+      expect(siteSol.eval.takerFeeRate).toBe(0.01);
+      expect(modelsSol.activeModelId).toBe('20261208-p2-0c8642');
+      expect(mcSol.available).toBe(false);
+
+      // Mutating SOL journal invalidates --only-if-changed
+      fs.writeFileSync(path.join(tmpSol, 'trade_journal.jsonl'), JSON.stringify({
+        _ts: 1796702800000,
+        entry: { side: 'UP', marketSlug: 'sol-updown-15m-1796701900', tokenPrice: 0.55 },
+        exit: { outcome: 'UP', exitedAt: 1796702800000 },
+        analysis: { outcome: 'WIN', pnl: 1.60 },
+      }) + '\n');
+      const rebuild = buildStudySite({
+        root: repoRoot,
+        dataDir: tmpBtc,
+        assetDataDirs: { BTC: tmpBtc, ETH: tmpEth, SOL: tmpSol },
+        outDir: tmpOut,
+        onlyIfChanged: true,
+        monteCarloPaths: 200,
+      });
+      expect(rebuild.skipped).toBe(false);
+    } finally {
+      fs.rmSync(tmpBtc, { recursive: true, force: true });
+      fs.rmSync(tmpEth, { recursive: true, force: true });
+      fs.rmSync(tmpSol, { recursive: true, force: true });
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
+  });
 });
