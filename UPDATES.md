@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-08 — ETH & SOL `EARLY`/Bypass Hard-Floor Lock (`50%` Hard ML Floor, `12m` Window) & SOL Circuit Breaker Reset
+
+- **Closed `EARLY` `highEdgeBypass` Weak-ML Loophole (`polyeth15-bot`, `polysol15-bot`, hot-applied via `saveModelProfile` WS RPC):**
+  - Diagnosed 6 consecutive `EARLY` minute-1.5 entries (`1W–5L`, `conf 31%–49%`) where extreme `ruleUp` (`0.05`/`0.95`) inflated `bestEdge` (`17%–22% >= 15%`), triggering `highEdgeBypass` down to `mlConfRelaxed=0.30` / `hardMlFloor=0.30` inside `dryRunMaxTimeLeft=13.5m`.
+  - Locked both ETH (`20261208-p2-0f081c`) and SOL (`20261208-p2-0c8642`) live profiles (`ok: true`, `refused: []`, zero restart): **`hardMlFloor=0.50`**, **`mlConfRelaxed=0.50`**, **`lateMlRelaxed=0.50`**, **`dryRunMaxTimeLeft=12.0`**, **`trendingMaxTimeLeft=12.0`**, **`earlyMaxRuleMlGap=0.20`** (while keeping `BTC` untouched).
+- **SOL Circuit Breaker Reset:** Cleared pre-lock `3 consecutive losses` cooldown on `polysol15-bot` via sanctioned `resetDailyBaseline` RPC (`halted=false`, `consecutiveLosses=0`, `bankroll=\$91.02`).
+
 ## 2026-12-08 — Zero-Leakage OOS Gate Optimization & Live Profile Tuning for ETH & SOL
 
 - **Zero-Leakage Expanding Walk-Forward Gate Study ([eth-sol-gate-optimization.md](analysis/2026-12-08/eth-sol-gate-optimization.md)):**
@@ -725,7 +732,7 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 21:00 WIB_
+_Last updated: 2026-12-08 21:06 WIB_
 
 | Area | State |
 |---|---|
