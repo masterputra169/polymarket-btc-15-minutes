@@ -972,7 +972,7 @@ function buildQuantStackSummary(dataDir, spec = ASSET_SPECS[0], envFlags = {}) {
     pnlUsd: +c.pnlUsd.toFixed(2),
   }));
 
-  const jevDisabledForAsset = spec.code !== 'BTC' && (envFlags.jevEnabled === false || jevRows.length === 0);
+  const jevDisabledForAsset = envFlags.jevEnabled === false || (spec.code !== 'BTC' && envFlags.jevEnabled == null && jevRows.length === 0);
   const mlCalActive = !jevDisabledForAsset && (nMl < 100 || (rawMlBrier != null && mktMlBrier != null && rawMlBrier <= mktMlBrier));
   const jevVetoActive = !jevDisabledForAsset && (nV5 < 100 || (v5SkillPct != null && v5SkillPct > 0));
 
@@ -1065,11 +1065,11 @@ export function buildStudySite(options = {}) {
         path.join(ad, 'state.json'),
         path.join(ad, 'trade_journal.jsonl'),
         path.join(ad, 'ptb_health.jsonl'),
+        path.join(ad, 'jev_log.jsonl'),
+        path.join(ad, 'jev_outcomes.json'),
       ];
       if (spec.code === 'BTC') {
         base.push(
-          path.join(ad, 'jev_log.jsonl'),
-          path.join(ad, 'jev_outcomes.json'),
           path.join(ad, 'calibration_study.json'),
           path.join(ad, 'shadow_decision_study.json'),
           path.join(ad, 'jev_target_study.json'),

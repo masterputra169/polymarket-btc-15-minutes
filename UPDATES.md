@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-08 — Multi-Asset JEV v5 (`typesafe/jev-1.14` Veto) Enabled on ETH & SOL (`polyeth15-bot`, `polysol15-bot`)
+
+- **Asset-Aware JEV State & Prompt Parameterization ([jevAdvisor.ts](bot/src/ai/jevAdvisor.ts), [jevAdvisor.test.ts](bot/src/ai/__tests__/jevAdvisor.test.ts)):**
+  - Replaced hardcoded `BTC` / `BTC/USD` strings in `buildJevState()` and `buildJevQuestions()` with `resolveAssetProfile(asset ?? process.env.ASSET).code` (`BTC/USD`, `ETH/USD`, `SOL/USD`).
+  - Added `distance_to_ptb_pct` / `settle_distance_to_ptb_pct` and `4`-decimal USD distance/basis precision for sub-`\$500` assets (`SOL`) so JEV reads small dollar deltas accurately while keeping BTC outputs unchanged.
+- **Study Portal JEV Support ([build-study-site.mjs](scripts/build-study-site.mjs)):** Tracked `jev_log.jsonl` & `jev_outcomes.json` across ETH & SOL and enabled live `ACTIVE (VETO)` JEV Quant Stack status whenever `JEV_ENABLED=true`.
+- **VPS Activation (`polyeth15-bot`, `polysol15-bot`):** Enabled `JEV_ENABLED=true` and `JEV_POLICY_SHADOW=true` in `bot/.env.eth` and `bot/.env.sol` (inheriting `JEV_MODE=veto`, `JEV_CALL_ON=policy`, `JEV_INDEPENDENT_STATE=true`, `JEV_DECISION_SHADOW=true`, `JEV_BRIER_GATE=true` from `bot/.env`, with isolated `bot/data-eth/` and `bot/data-sol/` JEV logs/outcomes; `polybtc15-bot` untouched).
+
 ## 2026-12-08 — Fix Topbar PolyBolt Price Clipping on 1320px–1520px Desktop Screens
 
 - **CSS Flexbox Clipping & Breakpoint Fix ([dashboard.css](src/styles/dashboard.css)):**
@@ -745,12 +753,12 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 22:20 WIB_
+_Last updated: 2026-12-08 22:26 WIB_
 
 | Area | State |
 |---|---|
 | Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
-| JEV / TypeSafe layer | **v5 ACTIVE in VETO** on BTC (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true`); off on ETH & SOL dry runs |
+| JEV / TypeSafe layer | **v5 ACTIVE in VETO** across **BTC, ETH, SOL** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_CALL_ON=policy`, `JEV_SHADOW=false`, `JEV_INDEPENDENT_STATE=true`, `online-platt-v5` + `JEV_BRIER_GATE=true`, per-asset `jev_log.jsonl`/`jev_outcomes.json` & `%`/4-dec asset prompts) |
 | Online ML Calibration | **ACTIVE** on BTC (`ML_ONLINE_CALIBRATION_MODE=active`, rolling Brier self-guard) |
 | Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`)** on BTC |
 | Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** on BTC — deduplicated Telegram alerts in `bot/data/milestone_state.json` |

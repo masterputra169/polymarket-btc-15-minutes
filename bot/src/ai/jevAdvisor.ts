@@ -30,7 +30,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
-import { BOT_CONFIG } from '../config.ts';
+import { BOT_CONFIG, resolveAssetProfile } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { isTypesafeConfigured, resolveJevProviderConfig, systemOne, TypesafeError } from './typesafeClient.ts';
 import {
@@ -293,15 +293,23 @@ export function buildJevState(
   s: JevSnapshot,
   independent = false,
   memory?: JevEpisodicMemorySummary | null,
+  asset?: string,
 ): Record<string, unknown> {
+  const assetCode = resolveAssetProfile(asset ?? process.env.ASSET).code;
+  const refPrice = s.btcPrice ?? s.priceToBeat ?? s.settlePrice;
+  const priceDigits = refPrice != null && Number.isFinite(refPrice) && refPrice > 0 && refPrice < 500 ? 4 : 2;
   const basisUsd = s.basisUsd != null && Number.isFinite(s.basisUsd)
     ? s.basisUsd
     : (s.btcPrice != null && s.settlePrice != null ? s.btcPrice - s.settlePrice : null);
+  const pctDiff = (cur: number | null | undefined, base: number | null | undefined): number | null =>
+    cur != null && base != null && Number.isFinite(cur) && Number.isFinite(base) && base > 0
+      ? +(((cur - base) / base) * 100).toFixed(4)
+      : null;
 
   const state: Record<string, unknown> = {
     market: {
-      asset: 'BTC/USD',
-      venue: 'Polymarket 15-minute up/down, settles on Chainlink BTC/USD 60s TWAP vs price-to-beat',
+      asset: `${assetCode}/USD`,
+      venue: `Polymarket 15-minute up/down, settles on Chainlink ${assetCode}/USD 60s TWAP vs price-to-beat`,
       phase: s.phase,
       time_left_minutes: s.timeLeftMin,
       session: s.session,
@@ -310,9 +318,11 @@ export function buildJevState(
       price_to_beat_is_exact_twap: s.ptbExact,
       btc_price_now: s.btcPrice,
       expected_settlement_price: s.settlePrice,
-      distance_to_ptb_usd: s.btcPrice != null && s.priceToBeat != null ? +(s.btcPrice - s.priceToBeat).toFixed(2) : null,
-      settle_distance_to_ptb_usd: s.settlePrice != null && s.priceToBeat != null ? +(s.settlePrice - s.priceToBeat).toFixed(2) : null,
-      binance_chainlink_basis_usd: roundOpt(basisUsd, 2),
+      distance_to_ptb_usd: s.btcPrice != null && s.priceToBeat != null ? +(s.btcPrice - s.priceToBeat).toFixed(priceDigits) : null,
+      settle_distance_to_ptb_usd: s.settlePrice != null && s.priceToBeat != null ? +(s.settlePrice - s.priceToBeat).toFixed(priceDigits) : null,
+      distance_to_ptb_pct: pctDiff(s.btcPrice, s.priceToBeat),
+      settle_distance_to_ptb_pct: pctDiff(s.settlePrice, s.priceToBeat),
+      binance_chainlink_basis_usd: roundOpt(basisUsd, priceDigits),
       twap_physics_z: roundOpt(s.twapPhysicsZ, 3),
       twap_prob_up: roundOpt(s.twapProbUp, 4),
     },
@@ -393,13 +403,14 @@ export function buildJevState(
   return state;
 }
 
-export function buildJevQuestions(independent = false): Record<string, TypesafeQuestion> {
+export function buildJevQuestions(independent = false, asset?: string): Record<string, TypesafeQuestion> {
+  const assetCode = resolveAssetProfile(asset ?? process.env.ASSET).code;
   return {
     direction: {
       type: 'choice',
       instructions: independent
-        ? 'This is a 15-minute BTC up/down market settling on Chainlink 60s TWAP vs price-to-beat. Use settle_distance_to_ptb_usd, market_odds, momentum, volatility, order_flow, and recent_memory (NO bot recommendation in state). Choose UP or DOWN whenever settle distance, twap_physics_z, or momentum/order_flow point to a directional edge beyond market_odds while avoiding streak bias from recent_memory; choose NO_EDGE only when bullish and bearish evidence are genuinely balanced or choppy.'
-        : 'This is a 15-minute BTC up/down market settling on Chainlink 60s TWAP vs price-to-beat. Use settle_distance_to_ptb_usd, market_odds, order_flow, recent_memory, and algo_view. Which side has a clear edge beyond market_odds: UP, DOWN, or NO_EDGE?',
+        ? `This is a 15-minute ${assetCode} up/down market settling on Chainlink 60s TWAP vs price-to-beat. Use settle_distance_to_ptb_usd, settle_distance_to_ptb_pct, market_odds, momentum, volatility, order_flow, and recent_memory (NO bot recommendation in state). Choose UP or DOWN whenever settle distance, twap_physics_z, or momentum/order_flow point to a directional edge beyond market_odds while avoiding streak bias from recent_memory; choose NO_EDGE only when bullish and bearish evidence are genuinely balanced or choppy.`
+        : `This is a 15-minute ${assetCode} up/down market settling on Chainlink 60s TWAP vs price-to-beat. Use settle_distance_to_ptb_usd, settle_distance_to_ptb_pct, market_odds, order_flow, recent_memory, and algo_view. Which side has a clear edge beyond market_odds: UP, DOWN, or NO_EDGE?`,
       criteria: {
         UP: 'Expected settlement is above PTB or momentum/order flow support higher UP probability than market_odds.up.',
         DOWN: 'Expected settlement is below PTB or momentum/order flow support higher DOWN probability than market_odds.down.',
@@ -416,7 +427,7 @@ export function buildJevQuestions(independent = false): Record<string, TypesafeQ
     },
     regime: {
       type: 'choice',
-      instructions: 'Classify the current intraday BTC regime from momentum, volatility, and order-flow state.',
+      instructions: `Classify the current intraday ${assetCode} regime from momentum, volatility, and order-flow state.`,
       criteria: {
         trending_up: 'Directional upward drift with momentum and flow confirmation.',
         trending_down: 'Directional downward drift with momentum and flow confirmation.',
@@ -460,7 +471,7 @@ export function buildJevQuestions(independent = false): Record<string, TypesafeQ
     },
     bull_case_strength: {
       type: 'score',
-      instructions: 'Argue the strongest objective BULLISH case (why BTC settles >= price_to_beat) from settle distance, TWAP z-score, VWAP slope, and positive order flow.',
+      instructions: `Argue the strongest objective BULLISH case (why ${assetCode} settles >= price_to_beat) from settle distance, TWAP z-score, VWAP slope, and positive order flow.`,
       criteria: [
         'No credible bullish thesis; price, momentum, and flow all favor lower settle.',
         'Weak bullish case: minor bounce potential only.',
@@ -471,7 +482,7 @@ export function buildJevQuestions(independent = false): Record<string, TypesafeQ
     },
     bear_case_strength: {
       type: 'score',
-      instructions: 'Argue the strongest objective BEARISH case (why BTC settles < price_to_beat) from settle distance, TWAP z-score, exhaustion, and selling order flow.',
+      instructions: `Argue the strongest objective BEARISH case (why ${assetCode} settles < price_to_beat) from settle distance, TWAP z-score, exhaustion, and selling order flow.`,
       criteria: [
         'No credible bearish thesis; upward drift and bid support dominate.',
         'Weak bearish case: minor pullback risk only.',

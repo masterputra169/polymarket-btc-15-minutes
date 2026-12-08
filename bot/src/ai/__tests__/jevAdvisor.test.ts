@@ -418,4 +418,37 @@ describe('JEV mode collaboration & Risk Desk gating', () => {
       try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
     }
   });
+
+  it('parameterizes market asset, sub-$500 precision, and prompt text for ETH and SOL', () => {
+    const ethState = buildJevState({
+      ...snapshot,
+      slug: 'eth-updown-15m-test',
+      btcPrice: 1421.65,
+      priceToBeat: 1419.67,
+      settlePrice: 1421.15,
+      basisUsd: 0.45,
+    }, false, null, 'ETH') as Record<string, any>;
+    expect(ethState.market.asset).toBe('ETH/USD');
+    expect(ethState.market.venue).toContain('ETH/USD');
+    expect(ethState.market.distance_to_ptb_usd).toBe(1.98);
+    expect(ethState.market.distance_to_ptb_pct).toBeCloseTo(0.1395, 3);
+
+    const solState = buildJevState({
+      ...snapshot,
+      slug: 'sol-updown-15m-test',
+      btcPrice: 59.0245,
+      priceToBeat: 59.0000,
+      settlePrice: 59.0185,
+      basisUsd: 0.0215,
+    }, true, null, 'SOL') as Record<string, any>;
+    expect(solState.market.asset).toBe('SOL/USD');
+    expect(solState.market.distance_to_ptb_usd).toBe(0.0245);
+    expect(solState.market.settle_distance_to_ptb_usd).toBe(0.0185);
+    expect(solState.market.binance_chainlink_basis_usd).toBe(0.0215);
+
+    const solQs = buildJevQuestions(true, 'SOL');
+    expect(solQs.direction.instructions).toContain('15-minute SOL up/down');
+    expect(solQs.bull_case_strength.instructions).toContain('SOL settles');
+    expect(solQs.bear_case_strength.instructions).toContain('SOL settles');
+  });
 });
