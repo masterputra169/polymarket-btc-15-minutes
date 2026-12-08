@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-08 — Clean `$100.00` Evaluation Reset for ETH & SOL (`polyeth15-bot`, `polysol15-bot`)
+
+- **Archived Pre-Tuning Dry-Run History & Reset Bankroll/Journals to `\$100.00`:**
+  - Stopped `polyeth15-bot` and `polysol15-bot` cleanly while flat (`currentPosition: null`), archived prior pre-lock runtime files (`state.json`, `trade_journal.jsonl`, `state_audit.jsonl`, `feedback.json`, `signal_perf.json`) into `archive_20261208_pre_clean_100/` inside `bot/data-eth/` and `bot/data-sol/`, and cleared `trade_journal.jsonl`.
+  - Preserved each asset's tuned `model_profiles.json` (`ETH 451d Optimal (50% Hard · 12m)` & `SOL 406d Optimal (50% Hard · 12m · 0.06%)`), `BLOCKED_SESSIONS=`, and 1 Hz market tapes; BTC (`polybtc15-bot`) untouched (`\$116.54`).
+- **Verification & Study Portal Refresh:** Restarted `polyeth15-bot` & `polysol15-bot` (`bankroll=\$100.00`, `0` trades, `hardMlFloor=0.50`, `dryRunMaxTimeLeft=12`) and ran `poly15-study-refresh.service` (`site-eth.json` & `site-sol.json` synced at `\$100.00` / `0` trades).
+
 ## 2026-12-08 — ETH & SOL `EARLY`/Bypass Hard-Floor Lock (`50%` Hard ML Floor, `12m` Window) & SOL Circuit Breaker Reset
 
 - **Closed `EARLY` `highEdgeBypass` Weak-ML Loophole (`polyeth15-bot`, `polysol15-bot`, hot-applied via `saveModelProfile` WS RPC):**
@@ -732,7 +739,7 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 21:06 WIB_
+_Last updated: 2026-12-08 21:46 WIB_
 
 | Area | State |
 |---|---|
@@ -744,7 +751,7 @@ _Last updated: 2026-12-08 21:06 WIB_
 | ML models & Registries | **Isolated per asset:** **BTC** (`ml_registry/`, `20261207-p2-4c3518` + `v4-hybrid-20261207`, `36,932` rows, Test `75.43%` Acc / `0.8491` AUC / `+5.28%` Skill); **ETH** (`ml_registry_eth/`, `public/ml-eth/`, `20261208-p2-0f081c`, `40,468` rows `451d`, Test `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill / ECE `0.0182`); **SOL** (`ml_registry_sol/`, `public/ml-sol/`, `20261208-p2-0c8642`, `37,378` rows `406d`, Test `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill / ECE `0.0143`) |
 | Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE on BTC** (`331` depth-2 trees) · **ETH & SOL 1 Hz Tape active** (`eth15/tape/`, `sol15/tape/`) collecting for future v4 overlay |
 | Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B `30%/68c/60c`; `ETH`: `20261208-p2-0f081c` w/ OOS Optimal `50%/68c/62c/0.035%`; `SOL`: `20261208-p2-0c8642` w/ OOS Optimal `50%/68c/62c/0.06%`) |
-| Paper bankrolls | **BTC:** `\$116.54` (`113` settled, `75W/38L` = `66.4%` WR) · **ETH:** `\$98.93` (`2` settled, `1W/1L`) · **SOL:** `\$100.00` (fresh launch) |
+| Paper bankrolls | **BTC:** `\$116.54` (`113` settled, `75W/38L` = `66.4%` WR) · **ETH:** `\$100.00` (fresh clean reset) · **SOL:** `\$100.00` (fresh clean reset) |
 | Order router & Maker | **Adaptive Vol FOK + Limit JOIN 35s + Asset-Scaled Cancel-on-Toxicity (`kalman>=0.50bps/s`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** |
 | Blocked sessions | **BTC:** `Europe` blocked (`BLOCKED_SESSIONS=Europe`) · **ETH & SOL:** All sessions enabled (`BLOCKED_SESSIONS=`, OOS-validated) |
 | Safety & Anomaly Gates | **Gate `1e`**, **Gates `20a–20j`**, **Gate `21`** (`twapPhysicsZ`), price-proportional `KinematicKalmanTracker` (`velocityBpsPerSec`) |
