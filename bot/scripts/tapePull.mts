@@ -51,7 +51,10 @@ function localPath(rel: string): string {
 }
 
 async function pull(): Promise<void> {
-  const { config, problem } = readS3Config(process.env);
+  const { config, problem } = readS3Config({
+    ...process.env,
+    ...(args.prefix ? { TAPE_S3_PREFIX: args.prefix } : {}),
+  });
   if (!config) {
     console.error(problem
       ? `TAPE_S3_* in bot/.env is ${problem}.`

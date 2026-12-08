@@ -76,6 +76,7 @@ public/ml_v19_staging/
 
 # Bot runtime data (private trade data, .env backups)
 bot/data/
+bot/data-*/
 bot/fetch-trades.ts
 bot/_*.cjs
 bot/_*.cts

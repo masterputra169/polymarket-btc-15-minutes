@@ -6,6 +6,12 @@
 
 ---
 
+## 2026-12-08 — Multi-Asset Asset Profiles + Lightweight ETH/SOL 1 Hz Market Tape Recorder
+
+- **Shared Asset Profiles (`src/config.ts`):** Added `AssetCode`, `AssetProfile`, `ASSET_PROFILES`, `resolveAssetProfile()`, and `ACTIVE_ASSET_PROFILE` for `BTC` (`seriesId 10192`, `takerFeeRate 0.05`, `btc15/tape/`), `ETH` (`seriesId 10191`, `takerFeeRate 0.01`, `eth15/tape/`), and `SOL` (`seriesId 10423`, `takerFeeRate 0.01`, `sol15/tape/`). Default (`ASSET` unset or `BTC`) keeps every BTC parameter identical.
+- **Multi-Asset TWAP Fallback (`bot/src/adapters/twapWindowPrice.ts`, `bot/src/engines/__tests__/ptbTwap.test.ts`):** Parameterized `twapWindowPriceUrl()` / `fetchTwapWindowPrice()` by `symbol` (default `'BTC'`) and lowered the valid price guard in `parseTwapWindowPrice()` from `n > 1_000` to `n > 0` so sub-\$1,000 assets (SOL) parse accurately.
+- **Lightweight Alt-Asset 1 Hz Tape Recorder (`bot/src/tape/multiAssetRecorder.ts`, `bot/scripts/runAltTapeRecorder.mts`, `bot/src/tape/__tests__/multiAssetRecorder.test.ts`):** Added a single low-memory daemon that multiplexes Binance combined `bookTicker` + CLOB-authenticated PolyBolt (`price.crypto.twap` 60s + `price.crypto` chainlink spot) + per-asset `ClobTapeSocket` top-10 L2 books and `resolveExactPtb` for `ETH` and `SOL`, writing strictly to isolated `bot/data/tape-{eth,sol}` dirs and R2 prefixes (`eth15/tape/`, `sol15/tape/`, explicitly refusing `btc15/tape/`). Added `--prefix` support to `bot/scripts/tapePull.mts` and ignored `bot/data-*/` in `.gitignore`.
+
 ## 2026-12-07 — Polymarket Fee Schedule Alignment (`0.07 -> 0.05`) + Gamma Drift Watcher + API/SDK Audit
 
 - **Live Gamma Fee Verification (`crypto_btc_5m_15m_fees`):** Probed live `btc-updown-15m-1796655600` on `gamma-api.polymarket.com` and confirmed Polymarket reduced BTC 5m/15m taker fee coefficient from `0.07` to **`0.05`** (`feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 }`, max `1.25c`/share at `50c`, `1.20c`/share at `60c`; breakeven at `60c` moves `61.68% -> 61.20%`).

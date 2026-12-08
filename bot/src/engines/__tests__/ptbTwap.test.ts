@@ -58,15 +58,22 @@ describe('parseRtdsFrame', () => {
 
 describe('crypto-price fallback', () => {
   beforeEach(() => resetTwapWindowPriceThrottle());
-  test('asks for the TWAP, not the spot price', () => {
+  test('asks for the TWAP, not the spot price (multi-asset)', () => {
     const url = twapWindowPriceUrl(START, END);
+    expect(url).toContain('symbol=BTC');
     expect(url).toContain('eventStartTime=2026-09-25T16:00:00Z');
     expect(url).toContain('endDate=2026-09-25T16:15:00Z');
     expect(url).toContain('twapEnabled=true&twapLookbackSeconds=60');
+    expect(twapWindowPriceUrl(START, END, 'ETH')).toContain('symbol=ETH');
+    expect(twapWindowPriceUrl(START, END, 'sol')).toContain('symbol=SOL');
   });
-  test('parses open/close; null until published', () => {
+  test('parses open/close including sub-$1000 assets (SOL); null until published or invalid', () => {
     expect(parseTwapWindowPrice(`{"openPrice":${PTB},"closePrice":null,"completed":false,"incomplete":true}`))
       .toEqual({ openPrice: PTB, closePrice: null, completed: false });
+    expect(parseTwapWindowPrice('{"openPrice":59.72,"closePrice":60.11,"completed":true}'))
+      .toEqual({ openPrice: 59.72, closePrice: 60.11, completed: true });
+    expect(parseTwapWindowPrice('{"openPrice":0,"closePrice":-1,"completed":false}'))
+      .toEqual({ openPrice: null, closePrice: null, completed: false });
     expect(parseTwapWindowPrice('{"openPrice":null,"closePrice":null}')).toEqual({ openPrice: null, closePrice: null, completed: false });
     expect(parseTwapWindowPrice('<html>')).toBeNull();
   });
@@ -85,6 +92,13 @@ describe('crypto-price fallback', () => {
     t += 25_000;
     expect((await fetchTwapWindowPrice(START, END, { fetchText: ok, now }))?.openPrice).toBe(PTB);
     expect(calls).toBe(3);
+  });
+  test('passes requested symbol through fetchTwapWindowPrice', async () => {
+    let seenUrl = '';
+    const ok = async (url: string) => { seenUrl = url; return '{"openPrice":59.72,"closePrice":60.11,"completed":true}'; };
+    const res = await fetchTwapWindowPrice(START, END, { symbol: 'SOL', fetchText: ok, now: () => 2_000_000 });
+    expect(seenUrl).toContain('symbol=SOL');
+    expect(res).toEqual({ openPrice: 59.72, closePrice: 60.11, completed: true });
   });
 });
 

@@ -69,12 +69,97 @@ export function polyFeeRate(price: number): number {
   return 0.072 * price * (1 - price);
 }
 
+export type AssetCode = 'BTC' | 'ETH' | 'SOL';
+
+export interface AssetProfile {
+  readonly code: AssetCode;
+  readonly symbol: string;
+  readonly binanceStream: string;
+  readonly coinbaseProductId: string;
+  readonly polyboltSymbol: string;
+  readonly rtdsSymbol: string;
+  readonly symbolPrefix: string;
+  readonly twapApiSymbol: string;
+  readonly seriesId: string;
+  readonly seriesSlug: string;
+  readonly takerFeeRate: number;
+  readonly chainlinkAggregator: string;
+  readonly tapePrefix: string;
+  readonly minReasonablePrice: number;
+  readonly maxReasonablePrice: number;
+}
+
+export const ASSET_PROFILES: Record<AssetCode, AssetProfile> = {
+  BTC: {
+    code: 'BTC',
+    symbol: 'BTCUSDT',
+    binanceStream: 'btcusdt',
+    coinbaseProductId: 'BTC-USD',
+    polyboltSymbol: 'btcusd',
+    rtdsSymbol: 'btc/usd',
+    symbolPrefix: 'btc',
+    twapApiSymbol: 'BTC',
+    seriesId: '10192',
+    seriesSlug: 'btc-updown-15m',
+    takerFeeRate: 0.05,
+    chainlinkAggregator: '0xc907E116054Ad103354f2D350FD2514433D57F6f',
+    tapePrefix: 'btc15/tape/',
+    minReasonablePrice: 1_000,
+    maxReasonablePrice: 1_000_000,
+  },
+  ETH: {
+    code: 'ETH',
+    symbol: 'ETHUSDT',
+    binanceStream: 'ethusdt',
+    coinbaseProductId: 'ETH-USD',
+    polyboltSymbol: 'ethusd',
+    rtdsSymbol: 'eth/usd',
+    symbolPrefix: 'eth',
+    twapApiSymbol: 'ETH',
+    seriesId: '10191',
+    seriesSlug: 'eth-updown-15m',
+    takerFeeRate: 0.01,
+    chainlinkAggregator: '',
+    tapePrefix: 'eth15/tape/',
+    minReasonablePrice: 100,
+    maxReasonablePrice: 100_000,
+  },
+  SOL: {
+    code: 'SOL',
+    symbol: 'SOLUSDT',
+    binanceStream: 'solusdt',
+    coinbaseProductId: 'SOL-USD',
+    polyboltSymbol: 'solusd',
+    rtdsSymbol: 'sol/usd',
+    symbolPrefix: 'sol',
+    twapApiSymbol: 'SOL',
+    seriesId: '10423',
+    seriesSlug: 'sol-updown-15m',
+    takerFeeRate: 0.01,
+    chainlinkAggregator: '',
+    tapePrefix: 'sol15/tape/',
+    minReasonablePrice: 1,
+    maxReasonablePrice: 10_000,
+  },
+} as const;
+
+export function resolveAssetProfile(assetRaw?: string): AssetProfile {
+  const normalized = String(assetRaw ?? '').trim().toUpperCase();
+  if (normalized === 'ETH') return ASSET_PROFILES.ETH;
+  if (normalized === 'SOL') return ASSET_PROFILES.SOL;
+  return ASSET_PROFILES.BTC;
+}
+
+export const ACTIVE_ASSET_PROFILE: AssetProfile = resolveAssetProfile(
+  typeof process !== 'undefined' ? process.env?.ASSET : undefined,
+);
+
 /**
- * Polymarket taker fee rate for BTC 5m/15m markets: `crypto_btc_5m_15m_fees`
- * (`feeSchedule: {rate: 0.05, exponent: 1, takerOnly: true, rebateRate: 0.2}`,
- * live verified against Gamma on 2026-12-07; docs.polymarket.com/trading/fees).
+ * Polymarket taker fee rate for the active 15m asset profile:
+ * BTC (`crypto_btc_5m_15m_fees`, rate 0.05) or ETH/SOL (`crypto_fees_v2`, rate 0.01),
+ * live verified against Gamma on 2026-12-07 / 2026-12-08; docs.polymarket.com/trading/fees.
  */
-export const POLY_TAKER_FEE_RATE = 0.05;
+export const POLY_TAKER_FEE_RATE = ACTIVE_ASSET_PROFILE.takerFeeRate;
 
 /**
  * Taker fee per share traded, in dollars: rate × p × (1 − p), charged at match on
@@ -92,8 +177,8 @@ export function polyTakerFeePerShare(price: number): number {
 }
 
 export const CONFIG = {
-  symbol: 'BTCUSDT',
-  binanceWsUrl: 'wss://data-stream.binance.vision/ws/btcusdt@trade',
+  symbol: ACTIVE_ASSET_PROFILE.symbol,
+  binanceWsUrl: `wss://data-stream.binance.vision/ws/${ACTIVE_ASSET_PROFILE.binanceStream}@trade`,
   binanceBaseUrl: '/binance-api',
   gammaBaseUrl: '/gamma-api',
   clobBaseUrl: '/clob-api',
@@ -116,8 +201,8 @@ export const CONFIG = {
   macdSignal: 5,                // signal 5 (was 9)
 
   polymarket: {
-    seriesId: '10192',
-    seriesSlug: 'btc-updown-15m',
+    seriesId: ACTIVE_ASSET_PROFILE.seriesId,
+    seriesSlug: ACTIVE_ASSET_PROFILE.seriesSlug,
     autoSelectLatest: true,
     liveDataWsUrl: 'wss://ws-live-data.polymarket.com',
     clobWsUrl: 'wss://ws-subscriptions-clob.polymarket.com/ws/market',
@@ -134,7 +219,7 @@ export const CONFIG = {
     polygonWssUrls: [
       'wss://polygon-bor-rpc.publicnode.com',
     ],
-    btcUsdAggregator: '0xc907E116054Ad103354f2D350FD2514433D57F6f',
+    btcUsdAggregator: ACTIVE_ASSET_PROFILE.chainlinkAggregator,
     decimals: 8,
     // ═══ FIX: Cache RPC results longer since WSS is primary ═══
     rpcCacheMs: 30_000,

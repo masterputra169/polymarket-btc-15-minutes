@@ -32,8 +32,9 @@ let nextAllowedMs = 0;
 
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-export function twapWindowPriceUrl(startMs: number, endMs: number): string {
-  return `${BASE}?symbol=BTC&eventStartTime=${iso(startMs)}&variant=fifteen&endDate=${iso(endMs)}&twapEnabled=true&twapLookbackSeconds=60`;
+export function twapWindowPriceUrl(startMs: number, endMs: number, symbol = 'BTC'): string {
+  const cleanSym = encodeURIComponent(String(symbol || 'BTC').trim().toUpperCase() || 'BTC');
+  return `${BASE}?symbol=${cleanSym}&eventStartTime=${iso(startMs)}&variant=fifteen&endDate=${iso(endMs)}&twapEnabled=true&twapLookbackSeconds=60`;
 }
 
 /** Parse the endpoint's body. Exported for tests. */
@@ -42,8 +43,8 @@ export function parseTwapWindowPrice(body: string): TwapWindowPrice | null {
   try { j = JSON.parse(body); } catch { return null; }
   if (!j || typeof j !== 'object') return null;
   const num = (v: unknown) => {
-    const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
-    return Number.isFinite(n) && n > 1_000 ? n : null;
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
   };
   return { openPrice: num(j.openPrice), closePrice: num(j.closePrice), completed: j.completed === true };
 }
@@ -55,14 +56,14 @@ export function parseTwapWindowPrice(body: string): TwapWindowPrice | null {
 export async function fetchTwapWindowPrice(
   startMs: number,
   endMs: number,
-  deps: { fetchText?: (url: string) => Promise<string>; now?: () => number } = {},
+  deps: { symbol?: string; fetchText?: (url: string) => Promise<string>; now?: () => number } = {},
 ): Promise<TwapWindowPrice | null> {
   const now = deps.now ?? Date.now;
   if (now() < nextAllowedMs) return null;
   nextAllowedMs = now() + MIN_GAP_MS;
   const fetchText = deps.fetchText ?? ((url: string) => fetchTextWithPolymarketDoh(url, { timeoutMs: 8_000, label: 'TWAP window price' }));
   try {
-    return parseTwapWindowPrice(await fetchText(twapWindowPriceUrl(startMs, endMs)));
+    return parseTwapWindowPrice(await fetchText(twapWindowPriceUrl(startMs, endMs, deps.symbol)));
   } catch (err) {
     if (/\b429\b/.test(String((err as Error)?.message ?? err))) nextAllowedMs = now() + BACKOFF_429_MS;
     return null;
