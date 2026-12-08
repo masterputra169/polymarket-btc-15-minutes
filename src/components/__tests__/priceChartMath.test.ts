@@ -57,6 +57,23 @@ describe('priceChartMath', () => {
     expect(domWide.max).toBeGreaterThan(90_500);
   });
 
+  it('scales Y domain proportionally for SOL, ETH, and BTC when minSpanFloor is omitted', () => {
+    const sol = computeYDomain([59.72, 59.88], 59.89);
+    expect(sol.max - sol.min).toBeLessThan(1.0);
+    expect(sol.max - sol.min).toBeGreaterThan(0.15);
+    expect(sol.min).toBeLessThan(59.72);
+    expect(sol.max).toBeGreaterThan(59.89);
+    expect(sol.ticks.some((t) => Math.abs(t - Math.round(t)) > 1e-4)).toBe(true);
+
+    const eth = computeYDomain([1_458, 1_464], 1_462);
+    expect(eth.max - eth.min).toBeLessThan(12);
+    expect(eth.min).toBeLessThan(1_458);
+    expect(eth.max).toBeGreaterThan(1_464);
+
+    const btc = computeYDomain([68_001, 68_003], 68_000);
+    expect(btc.max - btc.min).toBeGreaterThanOrEqual(40);
+  });
+
   it('produces Fritsch-Carlson monotone segments with zero overshoot across step changes', () => {
     const pts = [
       { x: 0, y: 100 },

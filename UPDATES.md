@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-08 — Proportional ETH/SOL Chart Y-Axis Scaling & Topbar Metric Layout Fix
+
+- **Proportional Chart Domain & Dynamic Axis Precision ([priceChartMath.ts](src/components/priceChartMath.ts), [PriceChartPanel.tsx](src/components/PriceChartPanel.tsx), [priceChartMath.test.ts](src/components/__tests__/priceChartMath.test.ts)):**
+  - Replaced hardcoded `$40` minimum vertical span, `$4` padding, `$1` minimum Y range, and 0-decimal Y-axis labels in `PriceChartPanel` with price-proportional scaling (`max(ref * 0.0006, 0.05)` when `minSpanFloor` is omitted) and dynamic tick precision (`0`/`2`/`3` decimals) so ETH (`~\$1,460`) and SOL (`~\$60`) render crisp curves instead of flat lines between `\$40`–`\$80`.
+  - Keyed chart animation domain reset on `${asset}:${slug}` so switching between `BTC | ETH | SOL` resets the Y-scale immediately.
+- **Topbar Metric Spacing ([dashboard.css](src/styles/dashboard.css)):** Added `flex-shrink: 0` across `.tb-price`, `.tb-metric`, `.tb-delta`, `.tb-odds`, and `.tb-book` with `overflow-x: auto` on `.tb-market` to prevent `PTB`/`Δ` and `WINDOW`/`UP-DOWN` overlaps at narrower desktop widths.
+
 ## 2026-12-08 — Multi-Asset Public Study Portal (`poly15-study.dollarkilat.xyz`: BTC | ETH | SOL) & Fee Alignment
 
 - **Multi-Asset Static Builder ([scripts/build-study-site.mjs](scripts/build-study-site.mjs)) & Taker Fee Fix ([scripts/study/edgeProof.mjs](scripts/study/edgeProof.mjs)):**

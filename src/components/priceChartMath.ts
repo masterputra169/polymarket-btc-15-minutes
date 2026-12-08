@@ -141,7 +141,7 @@ function niceStep(rawStep: number): number {
 export function computeYDomain(
   values: readonly (number | null | undefined)[],
   ptb: number | null | undefined,
-  minSpanFloor = 40,
+  minSpanFloor?: number,
 ): YDomain {
   let lo = Infinity;
   let hi = -Infinity;
@@ -164,7 +164,9 @@ export function computeYDomain(
 
   const mid = (lo + hi) / 2;
   const ref = isValidPrice(ptb) ? ptb : mid;
-  const floorSpan = Math.max(minSpanFloor, ref * 0.00045);
+  const floorSpan = minSpanFloor != null
+    ? Math.max(minSpanFloor, ref * 0.00045)
+    : Math.max(ref * 0.0006, 0.05);
   const rawSpan = hi - lo;
   const span = Math.max(rawSpan, floorSpan);
   const half = span / 2;
@@ -172,7 +174,8 @@ export function computeYDomain(
   // Ensure both data extrema and PTB sit comfortably inside before applying padding.
   const spanLo = rawSpan >= floorSpan ? lo : Math.min(lo, mid - half);
   const spanHi = rawSpan >= floorSpan ? hi : Math.max(hi, mid + half);
-  const pad = Math.max(4, (spanHi - spanLo) * 0.16);
+  const minPad = minSpanFloor != null ? Math.min(4, minSpanFloor * 0.1) : Math.max(ref * 0.00006, 0.005);
+  const pad = Math.max(minPad, (spanHi - spanLo) * 0.16);
   const min = spanLo - pad;
   const max = spanHi + pad;
 
@@ -181,10 +184,10 @@ export function computeYDomain(
   const maxTick = max - step * 0.18;
   const ticks: number[] = [];
   for (let t = firstTick; t <= maxTick + 1e-6 && ticks.length < 7; t += step) {
-    ticks.push(Math.round(t * 100) / 100);
+    ticks.push(Math.round(t * 10000) / 10000);
   }
   if (ticks.length === 0) {
-    ticks.push(Math.round(mid));
+    ticks.push(Math.round(mid * 100) / 100);
   }
 
   return { min, max, ticks };

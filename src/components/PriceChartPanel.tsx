@@ -668,8 +668,9 @@ function drawChartCanvas(
   const dt = Math.min(0.1, Math.max(0.001, dtRaw));
   anim.lastFrameMs = frameNowMs;
 
-  if (anim.slug !== st.slug) {
-    anim.slug = st.slug;
+  const animKey = `${st.asset || 'BTC'}:${st.slug ?? ''}`;
+  if (anim.slug !== animKey) {
+    anim.slug = animKey;
     anim.yMin = null;
     anim.yMax = null;
     anim.tipSpot = st.liveSpot;
@@ -776,7 +777,7 @@ function drawChartCanvas(
   for (let i = 0; i < twapDisplayPts.length; i++) allYValues.push(twapDisplayPts[i].val);
   if (st.entry?.btcPrice != null) allYValues.push(st.entry.btcPrice);
 
-  const targetDomain = computeYDomain(allYValues, st.ptb, 40);
+  const targetDomain = computeYDomain(allYValues, st.ptb);
   if (anim.yMin == null || anim.yMax == null || !Number.isFinite(anim.yMin) || !Number.isFinite(anim.yMax)) {
     anim.yMin = targetDomain.min;
     anim.yMax = targetDomain.max;
@@ -787,7 +788,7 @@ function drawChartCanvas(
   }
 
   const yMin = anim.yMin;
-  const yMax = Math.max(yMin + 1, anim.yMax);
+  const yMax = Math.max(yMin + Math.max(1e-4, Math.abs(yMin) * 1e-4), anim.yMax);
   const valToY = (v: number) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
 
   // Empty state before ticks arrive
@@ -840,6 +841,12 @@ function drawChartCanvas(
   }
 
   // 2. Horizontal dollar grid + right Y-axis labels (suppressed where axis pills sit)
+  const tickStep = targetDomain.ticks.length >= 2
+    ? Math.abs(targetDomain.ticks[1] - targetDomain.ticks[0])
+    : (yMax - yMin) / 4;
+  const hasCents = targetDomain.ticks.some((t) => Math.abs(t - Math.round(t)) > 1e-4);
+  const tickDigits = tickStep < 0.01 ? 3 : (hasCents || tickStep < 1) ? 2 : 0;
+
   ctx.font = '600 9.5px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -857,7 +864,7 @@ function drawChartCanvas(
 
     if (!shouldHideAxisTick(gy, [safePtbY, livePillY], 16)) {
       ctx.fillStyle = palette.dim;
-      ctx.fillText(fmtUsd(tv, 0), plotRight + 6, Math.round(gy));
+      ctx.fillText(fmtUsd(tv, tickDigits), plotRight + 6, Math.round(gy));
     }
   }
 
