@@ -26,6 +26,7 @@ export interface PriceChartOpenPos {
 }
 
 export interface PriceChartPanelData {
+  asset?: string;
   priceChart: PriceChartSnapshotLike | null;
   oraclePrice: number | null;
   settlePrice: number | null;
@@ -216,6 +217,7 @@ function syncCanvasBacking(
 }
 
 interface RenderRuntimeState {
+  asset: string;
   snapshot: PriceChartSnapshotLike | null;
   liveTrail: ChartPoint[];
   liveSpot: number | null;
@@ -324,6 +326,7 @@ function PriceChartPanel({ data }: { data: PriceChartPanelData | null }) {
   }
 
   const runtimeRef = useRef<RenderRuntimeState>({
+    asset: data?.asset || 'BTC',
     snapshot: activeSnapshot,
     liveTrail: liveTrailRef.current.points,
     liveSpot,
@@ -337,6 +340,7 @@ function PriceChartPanel({ data }: { data: PriceChartPanelData | null }) {
     slug: activeSlug,
   });
   runtimeRef.current = {
+    asset: data?.asset || 'BTC',
     snapshot: activeSnapshot,
     liveTrail: liveTrailRef.current.points,
     liveSpot,
@@ -792,7 +796,7 @@ function drawChartCanvas(
     ctx.font = '600 11px "Inter", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Waiting for Chainlink BTC ticks...', padL + plotW / 2, padT + plotH / 2);
+    ctx.fillText(`Waiting for Chainlink ${st.asset || 'BTC'} ticks...`, padL + plotW / 2, padT + plotH / 2);
     ctx.restore();
     return null;
   }
@@ -1211,6 +1215,7 @@ export default memo(PriceChartPanel, (prev, next) => {
   const aLastTs = aPts && aPts.length > 0 ? aPts[aPts.length - 1][0] : null;
   const bLastTs = bPts && bPts.length > 0 ? bPts[bPts.length - 1][0] : null;
   return (
+    a.asset === b.asset &&
     a.oraclePrice === b.oraclePrice &&
     a.settlePrice === b.settlePrice &&
     a.twapNow === b.twapNow &&

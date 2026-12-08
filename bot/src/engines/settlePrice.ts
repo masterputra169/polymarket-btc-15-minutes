@@ -258,10 +258,12 @@ export class BasisTracker {
 }
 
 export interface KinematicKalmanSnapshot {
-  /** Filtered BTC price level ($) */
+  /** Filtered spot price level ($) */
   price: number;
   /** Instantaneous drift velocity ($/sec) */
   velocityUsdPerSec: number;
+  /** Instantaneous drift velocity scaled by asset price (bps/sec) */
+  velocityBpsPerSec: number;
   /** Latest measurement innovation (observed - predicted, $) */
   innovationUsd: number;
   /** Normalized innovation z-score (innovation / sqrt(S)) — spikes on genuine momentum breaks */
@@ -280,7 +282,9 @@ export interface KinematicKalmanSnapshot {
  *
  * Strictly causal & O(1) per poll (~0.01 ms). Built as shadow telemetry first so
  * live entry/settle decisions remain untouched while recording zero-lag velocity
- * (`$/sec`), innovation z-score, and adaptive `Binance - Chainlink` basis tracking.
+ * (`$/sec` and `bps/sec`), innovation z-score, and adaptive `Binance - Chainlink` basis tracking.
+ * Variances auto-scale on first observed price relative to $60k when omitted so BTC, ETH & SOL
+ * maintain identical relative sensitivity.
  */
 export class KinematicKalmanTracker {
   private x0: number | null = null; // price ($)
@@ -288,6 +292,8 @@ export class KinematicKalmanTracker {
   private p00 = 25;
   private p01 = 0;
   private p11 = 4;
+  private initVelVar = 4;
+  private covFloor = 1e-6;
   private lastTsMs = 0;
   private lastInnovation = 0;
   private lastInnovationZ = 0;
@@ -298,17 +304,41 @@ export class KinematicKalmanTracker {
   private basisX: number | null = null;
   private basisP = 100;
   private basisK: number | null = null;
+  private maxObsBasis = 500;
 
-  private readonly qAccelVar: number;
-  private readonly rMeasVar: number;
-  private readonly basisQ: number;
-  private readonly basisR: number;
+  private readonly hasExplicitOpts: boolean;
+  private scaleInitialized = false;
+  private qAccelVar: number;
+  private rMeasVar: number;
+  private basisQ: number;
+  private basisR: number;
 
   constructor(opts?: { qAccelVar?: number; rMeasVar?: number; basisQ?: number; basisR?: number }) {
+    this.hasExplicitOpts = Boolean(
+      opts && (opts.qAccelVar != null || opts.rMeasVar != null || opts.basisQ != null || opts.basisR != null),
+    );
     this.qAccelVar = opts?.qAccelVar ?? 2.5;   // ($/s^2)^2 process acceleration variance
-    this.rMeasVar = opts?.rMeasVar ?? 16.0;    // ($)^2 observation noise variance (~$4 std)
+    this.rMeasVar = opts?.rMeasVar ?? 16.0;    // ($)^2 observation noise variance (~$4 std at $60k)
     this.basisQ = opts?.basisQ ?? 0.35;        // ($)^2 per update basis drift variance
     this.basisR = opts?.basisR ?? 18.0;        // ($)^2 single-tick basis noise variance
+  }
+
+  private maybeInitScale(refPrice: number | null | undefined): void {
+    if (this.hasExplicitOpts || this.scaleInitialized) return;
+    if (refPrice == null || !Number.isFinite(refPrice) || !(refPrice > 0)) return;
+    const s = Math.max(1e-4, Math.min(10, refPrice / 60_000));
+    const s2 = s * s;
+    this.qAccelVar = 2.5 * s2;
+    this.rMeasVar = 16.0 * s2;
+    this.p00 = this.rMeasVar;
+    this.initVelVar = 4.0 * s2;
+    this.p11 = this.initVelVar;
+    this.covFloor = Math.max(1e-12, 1e-6 * s2);
+    this.basisQ = 0.35 * s2;
+    this.basisR = 18.0 * s2;
+    this.basisP = 100.0 * s2;
+    this.maxObsBasis = Math.max(0.25, 500 * s);
+    this.scaleInitialized = true;
   }
 
   update(
@@ -317,6 +347,13 @@ export class KinematicKalmanTracker {
     binancePrice: number | null = null,
     chainlinkPrice: number | null = null,
   ): KinematicKalmanSnapshot | null {
+    const scaleRef =
+      price != null && Number.isFinite(price) && price > 0 ? price
+      : chainlinkPrice != null && Number.isFinite(chainlinkPrice) && chainlinkPrice > 0 ? chainlinkPrice
+      : binancePrice != null && Number.isFinite(binancePrice) && binancePrice > 0 ? binancePrice
+      : null;
+    this.maybeInitScale(scaleRef);
+
     // 1D Adaptive Basis Kalman update (independent of price)
     if (
       binancePrice != null && chainlinkPrice != null
@@ -324,7 +361,7 @@ export class KinematicKalmanTracker {
       && binancePrice > 0 && chainlinkPrice > 0
     ) {
       const obsBasis = binancePrice - chainlinkPrice;
-      if (Math.abs(obsBasis) <= 500) {
+      if (Math.abs(obsBasis) <= this.maxObsBasis) {
         if (this.basisX == null) {
           this.basisX = obsBasis;
           this.basisP = this.basisR;
@@ -334,8 +371,9 @@ export class KinematicKalmanTracker {
           const predP = this.basisP + this.basisQ;
           const innov = obsBasis - this.basisX;
           const S = predP + this.basisR;
-          const nis = (innov * innov) / Math.max(1e-9, S);
-          const adaptiveP = nis > 4 ? predP + Math.min(8, (nis - 4) * 0.15) : predP;
+          const nis = (innov * innov) / Math.max(1e-12, S);
+          const basisScale = this.basisR / 18.0;
+          const adaptiveP = nis > 4 ? predP + Math.min(8 * basisScale, (nis - 4) * 0.15 * basisScale) : predP;
           const K = adaptiveP / (adaptiveP + this.basisR);
           this.basisX = this.basisX + K * innov;
           this.basisP = (1 - K) * adaptiveP;
@@ -353,7 +391,7 @@ export class KinematicKalmanTracker {
       this.x1 = 0;
       this.p00 = this.rMeasVar;
       this.p01 = 0;
-      this.p11 = 4;
+      this.p11 = this.initVelVar;
       this.lastTsMs = nowMs;
       this.lastInnovation = 0;
       this.lastInnovationZ = 0;
@@ -389,12 +427,12 @@ export class KinematicKalmanTracker {
 
     this.x0 = pred0 + k0 * innov;
     this.x1 = pred1 + k1 * innov;
-    this.p00 = Math.max(1e-6, (1 - k0) * p00);
+    this.p00 = Math.max(this.covFloor, (1 - k0) * p00);
     this.p01 = (1 - k0) * p01;
-    this.p11 = Math.max(1e-6, p11 - k1 * p01);
+    this.p11 = Math.max(this.covFloor, p11 - k1 * p01);
 
     this.lastInnovation = innov;
-    this.lastInnovationZ = innov / Math.sqrt(Math.max(1e-9, S));
+    this.lastInnovationZ = innov / Math.sqrt(Math.max(1e-12, S));
     this.lastGain = k0;
     this.samples++;
     return this.getSnapshot();
@@ -402,13 +440,18 @@ export class KinematicKalmanTracker {
 
   getSnapshot(): KinematicKalmanSnapshot | null {
     if (this.x0 == null) return null;
+    const sub1k = Math.abs(this.x0) < 1000;
+    const bpsPerSec = this.x0 > 0 ? (this.x1 / this.x0) * 10_000 : 0;
     return {
-      price: +this.x0.toFixed(2),
-      velocityUsdPerSec: +this.x1.toFixed(3),
-      innovationUsd: +this.lastInnovation.toFixed(2),
+      price: sub1k ? +this.x0.toFixed(4) : +this.x0.toFixed(2),
+      velocityUsdPerSec: sub1k ? +this.x1.toFixed(4) : +this.x1.toFixed(3),
+      velocityBpsPerSec: +bpsPerSec.toFixed(3),
+      innovationUsd: sub1k ? +this.lastInnovation.toFixed(4) : +this.lastInnovation.toFixed(2),
       innovationZ: +this.lastInnovationZ.toFixed(2),
       kalmanGain: +this.lastGain.toFixed(3),
-      adaptiveBasisUsd: this.basisX != null ? +this.basisX.toFixed(2) : null,
+      adaptiveBasisUsd: this.basisX != null
+        ? (Math.abs(this.basisX) < 10 ? +this.basisX.toFixed(3) : +this.basisX.toFixed(2))
+        : null,
       basisKalmanGain: this.basisK != null ? +this.basisK.toFixed(3) : null,
       samples: this.samples,
     };

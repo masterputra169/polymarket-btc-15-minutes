@@ -504,12 +504,20 @@ function BotPanel({ connected, data }) {
         paddingTop: 8,
         borderTop: '1px solid var(--border-dim)',
       }}>
-        <span className="status-pill" style={{ padding: '2px 8px', fontSize: '0.62rem' }}>
-          BTC <b style={{ color: 'var(--text-primary)' }}>${fmt(data.btcPrice, 0)}</b>
-        </span>
-        <span className="status-pill" style={{ padding: '2px 8px', fontSize: '0.62rem' }}>
-          PTB <b style={{ color: 'var(--text-primary)' }}>${fmt(data.priceToBeat, 0)}</b>
-        </span>
+        {(() => {
+          const asset = data.asset ?? 'BTC';
+          const pxDec = asset === 'BTC' ? 0 : 2;
+          return (
+            <>
+              <span className="status-pill" style={{ padding: '2px 8px', fontSize: '0.62rem' }}>
+                {asset} <b style={{ color: 'var(--text-primary)' }}>${fmt(data.btcPrice, pxDec)}</b>
+              </span>
+              <span className="status-pill" style={{ padding: '2px 8px', fontSize: '0.62rem' }}>
+                PTB <b style={{ color: 'var(--text-primary)' }}>${fmt(data.priceToBeat, pxDec)}</b>
+              </span>
+            </>
+          );
+        })()}
         <span className="status-pill" style={{ padding: '2px 8px', fontSize: '0.62rem' }}>
           T:<b style={{ color: 'var(--text-primary)' }}>{fmt(data.timeLeftMin)}m</b>
         </span>
@@ -634,6 +642,8 @@ export default memo(BotPanel, (prev, next) => {
     a.metEngine?.last?.ts === b.metEngine?.last?.ts &&
     a.signalStability?.confirmCount === b.signalStability?.confirmCount &&
     a.btcPrice === b.btcPrice &&
+    a.priceToBeat === b.priceToBeat &&
+    a.asset === b.asset &&
     a.fillTracker?.fillRate === b.fillTracker?.fillRate
   );
 });

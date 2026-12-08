@@ -404,6 +404,7 @@ export function stepDryRunMaker(params: {
   twapProbUp: number | null | undefined;
   leadLagDirection?: 'UP' | 'DOWN' | string | null;
   kalmanVelocityUsdPerSec?: number | null;
+  kalmanVelocityBpsPerSec?: number | null;
   vpin?: number | null;
   kylesLambda?: number | null;
   kylesLambdaR2?: number | null;
@@ -439,6 +440,7 @@ export function stepDryRunMaker(params: {
     side: order.side,
     leadLagDirection: params.leadLagDirection ?? null,
     kalmanVelocityUsdPerSec: params.kalmanVelocityUsdPerSec ?? null,
+    kalmanVelocityBpsPerSec: params.kalmanVelocityBpsPerSec ?? null,
     vpin: params.vpin ?? null,
     kylesLambda: params.kylesLambda ?? null,
     kylesLambdaR2: params.kylesLambdaR2 ?? null,

@@ -130,11 +130,13 @@ export function shouldCancelToxicFlow({
   side,
   leadLagDirection = null,
   kalmanVelocityUsdPerSec = null,
+  kalmanVelocityBpsPerSec = null,
   vpin = null,
   kylesLambda = null,
   kylesLambdaR2 = null,
   tradeImbalance = null,
   minKalmanVelUsdPerSec = 3.0,
+  minKalmanVelBpsPerSec = 0.5,
   minVpin = 0.70,
   minKylesLambda = 1.2,
   minKylesLambdaR2 = 0.15,
@@ -143,11 +145,13 @@ export function shouldCancelToxicFlow({
   side: 'UP' | 'DOWN' | string | null | undefined;
   leadLagDirection?: 'UP' | 'DOWN' | string | null;
   kalmanVelocityUsdPerSec?: number | null;
+  kalmanVelocityBpsPerSec?: number | null;
   vpin?: number | null;
   kylesLambda?: number | null;
   kylesLambdaR2?: number | null;
   tradeImbalance?: number | null;
   minKalmanVelUsdPerSec?: number;
+  minKalmanVelBpsPerSec?: number;
   minVpin?: number;
   minKylesLambda?: number;
   minKylesLambdaR2?: number;
@@ -160,8 +164,16 @@ export function shouldCancelToxicFlow({
     return { cancel: true, reason: `toxic_lead_lag_${leadLagDirection}` };
   }
 
-  // 2. Kinematic Kalman velocity sharply opposing our resting bid ($/sec)
-  if (kalmanVelocityUsdPerSec != null && Number.isFinite(kalmanVelocityUsdPerSec)) {
+  // 2. Kinematic Kalman velocity sharply opposing our resting bid (prefer asset-scaled bps/sec)
+  if (kalmanVelocityBpsPerSec != null && Number.isFinite(kalmanVelocityBpsPerSec)) {
+    const opposingBps = side === 'UP' ? -kalmanVelocityBpsPerSec : kalmanVelocityBpsPerSec;
+    if (opposingBps >= minKalmanVelBpsPerSec) {
+      return {
+        cancel: true,
+        reason: `toxic_kalman_vel_${kalmanVelocityBpsPerSec >= 0 ? '+' : ''}${kalmanVelocityBpsPerSec.toFixed(2)}bps/s`,
+      };
+    }
+  } else if (kalmanVelocityUsdPerSec != null && Number.isFinite(kalmanVelocityUsdPerSec)) {
     const opposingVel = side === 'UP' ? -kalmanVelocityUsdPerSec : kalmanVelocityUsdPerSec;
     if (opposingVel >= minKalmanVelUsdPerSec) {
       return {

@@ -34,6 +34,19 @@ describe('KinematicKalmanTracker (2-State Price/Velocity + Adaptive Basis)', () 
     const afterSpike = kf.update(61_000, t, 61_080, 61_000)!.adaptiveBasisUsd!;
     expect(afterSpike - beforeSpike).toBeLessThan(35);
   });
+
+  it('auto-scales variances proportionally for sub-$100 assets like SOL without over-smoothing', () => {
+    const kf = new KinematicKalmanTracker();
+    let t = 1_700_000_000_000;
+    for (let i = 0; i < 15; i++) {
+      kf.update(60 + i * 0.02, t, 60.03 + i * 0.02, 60 + i * 0.02);
+      t += 1_000;
+    }
+    const solSnap = kf.getSnapshot()!;
+    expect(solSnap.velocityUsdPerSec).toBeGreaterThan(0.01);
+    expect(solSnap.velocityBpsPerSec).toBeGreaterThan(1.5);
+    expect(solSnap.adaptiveBasisUsd).toBeCloseTo(0.03, 2);
+  });
 });
 
 describe("OrderFlowFeatures Kyle's Lambda", () => {

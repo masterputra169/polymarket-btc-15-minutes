@@ -70,10 +70,12 @@ function DashboardApp({ onLogout }: { onLogout: () => void }) {
   useEffect(() => { initLoggerDB(); }, []);
   const dataRef = React.useRef(data);
   dataRef.current = data;
+  const activeAssetRef = useRef(activeAsset);
+  activeAssetRef.current = activeAsset;
   useEffect(() => {
     const id = setInterval(() => {
       const d = dataRef.current;
-      if (!d || !shouldLog()) return;
+      if (!d || activeAssetRef.current !== 'BTC' || !String(d.marketSlug ?? '').startsWith('btc-') || !shouldLog()) return;
       logSnapshot({
         timestamp: Date.now(),
         btcPrice: d.lastPrice,
@@ -127,10 +129,13 @@ function DashboardApp({ onLogout }: { onLogout: () => void }) {
   // Records predictions + settles them client-side so signalPerf accumulates
   // M8: Added [data] dep — was running every render (~2x/sec from useCountdown).
   // Now runs once per data update (~2s when bot sends new WS message).
-  const prevSlugRef = useRef(null);
+  const prevSlugRef = useRef<string | null>(null);
+  useEffect(() => {
+    prevSlugRef.current = null;
+  }, [activeAsset]);
   useEffect(() => {
     const d = dataRef.current;
-    if (!d) return;
+    if (!d || activeAssetRef.current !== 'BTC' || !String(d.marketSlug ?? '').startsWith('btc-')) return;
 
     // Auto-settle near market expiry
     try {
@@ -430,11 +435,11 @@ function DashboardApp({ onLogout }: { onLogout: () => void }) {
     return {
       feedbackStats: data.feedbackStats,
       detailedFeedback: data.detailedFeedback,
-      signalPerf: getSignalPerfStats(),
+      signalPerf: activeAsset === 'BTC' ? getSignalPerfStats() : null,
       journal: data.journalAnalytics?.patterns ?? null,
       actualPnl: data.journalAnalytics?.actualPnl ?? null,
     };
-  }, [data?.feedbackStats?.accuracy, data?.feedbackStats?.streak, data?.feedbackStats?.totalPredictions,
+  }, [activeAsset, data?.feedbackStats?.accuracy, data?.feedbackStats?.streak, data?.feedbackStats?.totalPredictions,
       data?.detailedFeedback?.totalSettled, data?.journalAnalytics?.patterns?.totalTrades,
       data?.journalAnalytics?.patterns?.overallWr, data?.journalAnalytics?.patterns?.totalPnl,
       data?.journalAnalytics?.patterns?.brier]);
@@ -566,6 +571,7 @@ const jevData = useMemo(() => data?.jev ?? null, [
 const botData = useMemo(() => {
     if (!data) return null;
     return {
+      asset: data.asset ?? activeAsset,
       paused: data.paused, ts: data.ts, pollCounter: data.pollCounter,
       dryRun: data.dryRun, btcPrice: data.btcPrice, priceToBeat: data.priceToBeat,
       timeLeftMin: data.timeLeftMin,
@@ -595,7 +601,7 @@ const botData = useMemo(() => {
     data?.limitOrder?.phase, data?.limitOrder?.lastEvent?.type,
     data?.fillTracker?.fillRate, data?.fillTracker?.pending,
     data?.btcPrice, data?.priceToBeat, data?.timeLeftMin,
-    data?.usdcBalance?.balance,
+    data?.usdcBalance?.balance, data?.asset, activeAsset,
   ]);
 
   const botPosition = data?.positions?.botPosition ?? null;
@@ -608,6 +614,7 @@ const botData = useMemo(() => {
   const priceChartData = useMemo(() => {
     if (!data) return null;
     return {
+      asset: activeAsset,
       priceChart: data.priceChart ?? null,
       oraclePrice: chainlinkResolved.price ?? null,
       settlePrice: data.settlePrice ?? null,
@@ -642,6 +649,7 @@ const botData = useMemo(() => {
     data?.ptbExact,
     data?.ptbSource,
     data?.settlementMs,
+    activeAsset,
     smoothTimeLeft,
     data?.timeLeftMin,
     data?.marketSlug,

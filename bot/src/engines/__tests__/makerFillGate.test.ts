@@ -198,6 +198,16 @@ describe('shouldCancelToxicFlow', () => {
     expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: -2.0 }).cancel).toBe(false);
     expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: -3.2 }).cancel).toBe(true);
     expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: 8.0 }).cancel).toBe(false);
+
+    // Price-proportional bps/s triggers cleanly for small-price assets (e.g. SOL -$0.005/s at $60 = -0.83 bps/s)
+    const solOpp = shouldCancelToxicFlow({
+      side: 'UP',
+      kalmanVelocityUsdPerSec: -0.005,
+      kalmanVelocityBpsPerSec: -0.83,
+    });
+    expect(solOpp.cancel).toBe(true);
+    expect(solOpp.reason).toContain('toxic_kalman_vel_-0.83bps/s');
+    expect(shouldCancelToxicFlow({ side: 'UP', kalmanVelocityUsdPerSec: -0.001, kalmanVelocityBpsPerSec: -0.2 }).cancel).toBe(false);
   });
 
   test('pulls on opposing flow + elevated VPIN or Kyle lambda (R2 guarded), no-op on favorable/null', () => {

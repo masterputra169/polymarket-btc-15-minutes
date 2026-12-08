@@ -2583,6 +2583,7 @@ export async function pollOnce() {
             secsLeft: timeLeftMin != null ? timeLeftMin * 60 : null,
             leadLagDirection: leadLagImpulse?.active ? leadLagImpulse.direction : null,
             kalmanVelocityUsdPerSec: kalmanSnapshot?.velocityUsdPerSec ?? null,
+            kalmanVelocityBpsPerSec: kalmanSnapshot?.velocityBpsPerSec ?? null,
             vpin: flowForMon.vpin,
             kylesLambda: flowForMon.kylesLambda,
             kylesLambdaR2: flowForMon.kylesLambdaR2,
@@ -2802,6 +2803,7 @@ export async function pollOnce() {
         twapProbUp: physNowcast?.pFatTail ?? physNowcast?.p ?? null,
         leadLagDirection: leadLagImpulse?.active ? leadLagImpulse.direction : null,
         kalmanVelocityUsdPerSec: kalmanSnapshot?.velocityUsdPerSec ?? null,
+        kalmanVelocityBpsPerSec: kalmanSnapshot?.velocityBpsPerSec ?? null,
         vpin: flowForMaker.vpin,
         kylesLambda: flowForMaker.kylesLambda,
         kylesLambdaR2: flowForMaker.kylesLambdaR2,
@@ -3134,8 +3136,9 @@ export async function pollOnce() {
     // ~1.7M lines/day and filled /var/log/syslog (1.4GB in 4 days). Keep a
     // 10-second INFO summary; debug mode still gets every poll.
     if (pollCounter % 200 === 0 || BOT_CONFIG.logLevel === 'debug') {
+      const pxDec = ACTIVE_ASSET_PROFILE.code === 'BTC' ? 0 : 2;
       log.info(
-        `#${pollCounter} [${_pollMs}ms] | BTC ${lastPrice.toFixed(0)} | PTB ${(priceToBeat.value ?? 0).toFixed(0)} | ` +
+        `#${pollCounter} [${_pollMs}ms] | ${ACTIVE_ASSET_PROFILE.code} ${lastPrice.toFixed(pxDec)} | PTB ${(priceToBeat.value ?? 0).toFixed(pxDec)} | ` +
         `P:${(ensembleUp * 100).toFixed(0)}% E:${edgeTag} ${mlTag} | ` +
         `${recTag} | ` +
         `T:${timeLeftMin?.toFixed(1) ?? '?'}m | ${bankroll.toFixed(0)} | ` +

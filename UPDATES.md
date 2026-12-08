@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-12-08 — Multi-Asset Kalman/Toxicity Scaling, Multi-Bot Watchdog, UI Asset Polish & Feedback Isolation
+
+- **Price-Proportional Kalman & Cancel-on-Toxicity (`bot/src/engines/settlePrice.ts`, `makerFillGate.ts`, `limitOrderManager.ts`, `tradePipeline.ts`, `loop.ts`):**
+  - Added auto-scaling of `KinematicKalmanTracker` process/measurement/basis variances relative to first observed spot price (`refPrice / 60_000`) when explicit variance opts are omitted, added `velocityBpsPerSec` to `KinematicKalmanSnapshot`, and preserved sub-\$1k precision (`toFixed(4)` price/velocity, `toFixed(3)` small basis).
+  - Updated `shouldCancelToxicFlow()` to evaluate `kalmanVelocityBpsPerSec` (`>= 0.50 bps/s` opposing) ahead of `kalmanVelocityUsdPerSec` (`>= 3.0`), protecting ETH (`~\$1,445`) & SOL (`~\$60`) resting bids identically to BTC; added unit tests in `quantTelemetry.test.ts` & `makerFillGate.test.ts`.
+- **Multi-Bot External Watchdog (`scripts/watchdog.sh`) & Asset Summary Log (`bot/src/loop.ts`):**
+  - Extended `scripts/watchdog.sh` to loop across all enabled 15m bots (`polybtc15-bot|BTC|bot/data/ptb_health.jsonl`, `polyeth15-bot|ETH|bot/data-eth/ptb_health.jsonl`, `polysol15-bot|SOL|bot/data-sol/ptb_health.jsonl`) with per-asset Telegram deep links (`?market=ETH` / `?market=SOL`).
+  - Parameterized `loop.ts` 10-second INFO summary line (`| ${ASSET} ... | PTB ... |`, 2 decimals for ETH/SOL).
+- **UI Asset Labels, Decimal Precision & Feedback Isolation (`BotPanel.tsx`, `PriceChartPanel.tsx`, `LoginPage.tsx`, `ModelProfileDrawer.tsx`, `src/App.tsx`):**
+  - Updated `BotPanel.tsx` footer pills to show `${asset}` and 2 decimals on ETH/SOL; updated `PriceChartPanel.tsx` empty-state prompt (`Waiting for Chainlink ${asset} ticks...`), `LoginPage.tsx` multi-asset branding (`BTC · ETH · SOL 15M`), and `ModelProfileDrawer.tsx` filter labels (`Spot`).
+  - Isolated browser-side `polymarketLogger` & `feedback.ts` (`signalPerf`) to `activeAsset === 'BTC'` (`btc-` slugs) and cleared `prevSlugRef` on asset switch so ETH/SOL views never pollute or display BTC browser-local counters.
+- **Documentation & Status Table (`UPDATES.md`):** Refreshed `## Current status` table to reflect all 3 active DRY RUN bots (`BTC`, `ETH`, `SOL`), isolated registries, market switcher, and multi-bot watchdog.
+
 ## 2026-12-08 — Isolate ETH & SOL ML Model Registries (`ml_registry_eth/`, `ml_registry_sol/`) & `MLPanel` Switcher Fix
 
 - **Per-Asset Registry Isolation (`bot/src/ml/modelProfiles.ts` `resolveRegistryDir()`, `bot/src/__tests__/multiAssetConfig.test.ts`):** Isolated `registryRoot` by `ASSET` (`BTC → ml_registry/`, `ETH → ml_registry_eth/`, `SOL → ml_registry_sol/`, overridable via `ML_REGISTRY_DIR`) instead of sharing BTC's 16-model `ml_registry/` across all bots.
@@ -683,35 +696,27 @@
 
 ## Current status
 
-_Last updated: 2026-12-07 11:45 WIB_
+_Last updated: 2026-12-08 18:35 WIB_
 
 | Area | State |
 |---|---|
-| Bot | active, **DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed); evaluating `20261207-p2-4c3518` + `v4-hybrid-20261207` w/ Combo B (`$100` fresh test) |
-| JEV / TypeSafe layer | **v5 ACTIVE in VETO** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true` rolling-100 self-guard; `1,358+` v5 windows, `59.6%` dirAcc) |
-| Online ML Calibration | **ACTIVE** (`ML_ONLINE_CALIBRATION_MODE=active`, `300+` windows, `calBrier < rawBrier`, rolling Brier self-guard) |
-| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto` → VETO READY w/ v2 sign-consistent 8f + L2=8.0)** (`108/100` trades, chronological holdout AUC `0.4846 → ~0.68` >= `0.58` min gate) |
-| Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** — deduplicated Telegram alerts persisted in `bot/data/milestone_state.json` for Meta-Labeler, Maker markout (`30` post-patch fills), Pipeline v4 tape (`75/75d`), and live-money readiness (advisory only) |
-| ML model | **`20261207-p2-4c3518` + `v4-hybrid-20261207` Overlay LIVE** (`36,932` rows `2025-10-17 → 2026-12-07`, `60/79` active features + `331` depth-2 Chainlink/TWAP/L2 residual trees; `ML_HYBRID_RESIDUAL_ENABLED=true`) · Base Test Acc `75.43%`, AUC `0.8491`, Skill `+5.28%`; Hybrid 75d OOS `76.92% WR` / `+$14.39` (`+27.67% ROI`, PF `2.17`, DSR `0.6582`, parity `4.31e-07`) |
-| Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE + 75d Tape Lab** (`89,993` panel rows / `7,050` resolved mkts `2026-09-24 → 2026-12-07`) · Strict 75d OOS `v4 Hybrid` (`76.92% WR`, `+27.67% ROI`, MaxDD `$2.88`); `v4 Standalone` Normal Acc `74.72%`, Final 15–45s Brier `0.1050` (`+0.85%` skill) |
-| ML previous (395d / 365d / 180d) | **`20261116-p2-ef8dfd` (`395d` 83f)**, **`20261115-p2-c3e0fd` (`395d` 83f)**, **`20261115-p2-5de02d` (`365d` 79f)** & **`20261114-p2-9384fe` (`180d` 79f)** — all registered for rollback |
-| Model switcher | **Live in dashboard (`ML Engine` panel)** · `20261207-p2-4c3518` Combo B profile (`mlConfMin=0.30`, `baseMlConfMin=0.16`, `maxHybridBoost=0.05`, `minEntryEdge=0.08`, `midPhaseMaxPrice=0.60`, `midPhaseMinEdge=0.10`, `earlyPhaseMaxPrice=0.65`) |
-| Live bankroll | $13.15 (pUSD) · 11 trades total (4W / 7L, 36.4% WR) |
-| Paper bankroll | **$116.10 (`+$16.10` net, `51W / 24L` = `68.0% WR` across `75` trades on `$100` fresh test)** · commit-stamped journal (`entry.gitCommit`) · prior 926-trade history archived in `bot/data/archive_20261116_pre_alltime_100/` |
-| Next update backlog | **Active Quant Milestones:** (1) Promote `Stage-2 Meta-Labeler` (`ML_META_LABELER_MODE=veto`) at `n = 100` (`75/100`, `AUC 0.8036`), (2) Audit post-patch `maker_join` markout (`m15`/`m60`) after `Cancel-on-Toxicity` deployment, (3) Pipeline v4 retrain at `75–90d+` R2 tape, (4) `5`-share `LIVE` (`DRY_RUN=false`) once Meta-Labeler & positive maker markout verified |
-| Entry price cap | **68c reversible profile override (`50c–68c` band)** on `20261116-p2-ef8dfd` + Hybrid v4 (`softEntryCap=0.68`, `baseHardCap=0.68`, `trendingHardCap=0.68`, `ultraMlCap=0.70`, `midPhaseMaxPrice=0.65`, `earlyPhaseMaxPrice=0.65`) |
-| Trade sizing | **5 shares min fixed (`FIXED_SHARE_SIZE=5`) + Step-Compounding** (`STEP_COMPOUNDING_ENABLED=true`, peak-drawdown step-down guard) |
-| Early window | **13.5m ceiling** (`FILTER_DRY_RUN_MAX_TIME_LEFT=13.5`, `FILTER_TRENDING_MAX_TIME_LEFT=13.5`) |
-| Order router & Maker | **Adaptive Vol FOK (`atrPct>=0.20` / `atrRatio>=1.25`) + Limit JOIN 35s + Tighter Cancel-on-Toxicity (`kalman>=3.0`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** (`LIMIT_ORDER_ENABLED=true`, `DRY_RUN_QUEUE_SIM=true`, `LIMIT_MAX_ATTEMPTS_PER_MARKET=1`, `maxUnfilledSec=35`, `LIMIT_FOK_FALLBACK_MIN_EDGE=0.025`, `shouldCancelTwapAdverse`, `shouldCancelToxicFlow`) |
-| Blocked sessions | **Europe blocked** (`BLOCKED_SESSIONS=Europe`) |
-| Safety & Anomaly Gates | **Gate `1e`** (Base-ML consensus — blocks hybrid-flipped base ML), **Gates `20a–20j`** (L2 imbalance, 300s taker, 3s lead-lag, cross-feed skew, anti-chase RSI, squeeze+flip whipsaw, compound JEV+hybrid+skew), **Gate `21`** (`twapPhysicsZ`) |
-| Quant Telemetry (Shadow) | **Causal 3-State Gaussian HMM**, **2-State Kinematic Kalman + Adaptive Basis**, **Kyle's λ / VPIN**, **Causal GARCH(1,1) σ15m** — broadcast in `MlPanel.tsx` & audited via `bot/scripts/shadowAudit.mts` |
-| TWAP / Oracle Feed | **PolyBolt primary (`price.crypto.twap` + `price.crypto`, stall-backoff bug fixed)** + RTDS shadow fallback (`100%` exact PTB, `0` mismatch) |
-| Circuit breaker | max daily loss 15%, max drawdown 25%, max 3 consec losses, cooldown 2hr + **Edge Tripwire** (`EVAL_TRIPWIRE_MIN_TRADES=100`) |
-| Dashboard | https://poly15.dollarkilat.xyz/ · **5 Fincept-inspired Terminal Desks** (`1–5` hotkeys, sharp `8px` framing, `tabular-nums`), Quant Telemetry drawer, 17 widgets |
-| Study portal | https://poly15-study.dollarkilat.xyz/ · **Monte Carlo 10k + Expected Shortfall (`CVaR 95%`)**, **Quant Stack & Shadow Promotion Readiness**, **Commit-Stamped Breakdown**, auto-synced 60s (`poly15-study-refresh.timer`) |
-| Security & Infra | **SSH key-only** (`01-hardening.conf`), **UFW** (`deny incoming`, allow `22/tcp`), **systemd sandbox** (`hardening.conf`), `dashboard-auth` DoS-hardened + `jti` + `SameSite=Strict`, Bearer-only `/reports`, CI production SCA gate (`npm audit --omit=dev --audit-level=high`), daily password rotation 07:00 WIB |
-| Services & Timers | `polybtc15-bot`, `polybot-dashboard-auth`, `cloudflared-named`, `nginx`, `polybot-watchdog.timer` (`+x` fixed), `poly15-study-refresh.timer` — all `active` |
+| Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
+| JEV / TypeSafe layer | **v5 ACTIVE in VETO** on BTC (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_SHADOW=false`, `online-platt-v5` recency-weighted, multi-signal Bull/Bear debate fusion, `JEV_BRIER_GATE=true`); off on ETH & SOL dry runs |
+| Online ML Calibration | **ACTIVE** on BTC (`ML_ONLINE_CALIBRATION_MODE=active`, rolling Brier self-guard) |
+| Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`)** on BTC |
+| Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** on BTC — deduplicated Telegram alerts in `bot/data/milestone_state.json` |
+| ML models & Registries | **Isolated per asset:** **BTC** (`ml_registry/`, `20261207-p2-4c3518` + `v4-hybrid-20261207`, `36,932` rows, Test `75.43%` Acc / `0.8491` AUC / `+5.28%` Skill); **ETH** (`ml_registry_eth/`, `public/ml-eth/`, `20261208-p2-0f081c`, `40,468` rows `451d`, Test `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill / ECE `0.0182`); **SOL** (`ml_registry_sol/`, `public/ml-sol/`, `20261208-p2-0c8642`, `37,378` rows `406d`, Test `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill / ECE `0.0143`) |
+| Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE on BTC** (`331` depth-2 trees) · **ETH & SOL 1 Hz Tape active** (`eth15/tape/`, `sol15/tape/`) collecting for future v4 overlay |
+| Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B overrides, `ETH`: `20261208-p2-0f081c`, `SOL`: `20261208-p2-0c8642`) |
+| Paper bankrolls | **BTC:** `\$116.54` (`113` settled, `75W/38L` = `66.4%` WR) · **ETH:** `\$98.93` (`2` settled, `1W/1L`) · **SOL:** `\$100.00` (fresh launch) |
+| Order router & Maker | **Adaptive Vol FOK + Limit JOIN 35s + Asset-Scaled Cancel-on-Toxicity (`kalman>=0.50bps/s`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** |
+| Blocked sessions | **Europe blocked** (`BLOCKED_SESSIONS=Europe`) across BTC, ETH, SOL |
+| Safety & Anomaly Gates | **Gate `1e`**, **Gates `20a–20j`**, **Gate `21`** (`twapPhysicsZ`), price-proportional `KinematicKalmanTracker` (`velocityBpsPerSec`) |
+| TWAP / Oracle Feed | **PolyBolt primary (`price.crypto.twap` + `price.crypto`)** active on all 3 bots (`btcusd`, `ethusd`, `solusd`), stacked `--env-file=.env` + `.env.{eth,sol}` |
+| Telegram Alerts | **Asset-aware (`BTC15m`, `ETH15m`, `SOL15m`) + `TELEGRAM_NOTIFY_TRADES=true` on all 3 bots** w/ `?market=ETH\|SOL` deep-link buttons |
+| Dashboard | https://poly15.dollarkilat.xyz/ · **Header Market Switcher (`BTC \| ETH \| SOL` → `/ws`, `/ws-eth`, `/ws-sol`)** · 5 Terminal Desks · 17 widgets |
+| Study portal | https://poly15-study.dollarkilat.xyz/ · Auto-synced 60s (`poly15-study-refresh.timer`) |
+| Services & Timers | `polybtc15-bot`, `polyeth15-bot`, `polysol15-bot`, `polybot-dashboard-auth`, `cloudflared-named`, `nginx`, `polybot-watchdog.timer` (all 3 bots), `poly15-study-refresh.timer` — all `active` (`poly-alt-tape.service` retired) |
 
 > This status block is the only section edited in place. Everything below is append-only.
 
