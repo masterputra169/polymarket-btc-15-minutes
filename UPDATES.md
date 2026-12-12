@@ -6,6 +6,32 @@
 
 ---
 
+## 2026-12-12 — Fix `SENTIMENT_ENABLED=false` Bypass in `checkExtremeSentiment()` & Deploy to `polyvps`
+
+- **Root Cause (`11h` Still Blocked After `.env` Change):** `globalRisk.ts` (`refreshGlobalRisk()`) called `fetchSentiment()` on startup regardless of `BOT_CONFIG.ai.sentimentEnabled`, populating `_cache.fng = 5`, while `checkExtremeSentiment()` ([sentimentSignal.ts](bot/src/engines/sentimentSignal.ts)) did not check `BOT_CONFIG.ai?.sentimentEnabled === false` — causing Gate 17 (`tradeFilters.ts`) to keep blocking every entry (`4,290` BTC, `7,210` ETH, `6,349` SOL filter lines since `00:11 WIB`).
+- **Surgical Fix ([sentimentSignal.ts](bot/src/engines/sentimentSignal.ts), [sentimentSignal.test.ts](bot/src/engines/__tests__/sentimentSignal.test.ts)):** Added `if (BOT_CONFIG.ai?.sentimentEnabled === false) return null;` at the top of `checkExtremeSentiment()` so Gate 17 is genuinely disabled when `SENTIMENT_ENABLED=false` while preserving `globalRisk` dashboard telemetry.
+
+## 2026-12-12 — Disable Gate 17 Extreme Sentiment Block (`SENTIMENT_ENABLED=false`) on `polyvps`
+
+- **Root Cause (`~72h` Trade Freeze Since `2026-12-09 04:45 WIB`):** `api.alternative.me` Fear & Greed Index (`FnG`) remained stuck at `5` for 3 consecutive days (`Dec 09–11`), triggering Gate 17 (`_cache.fng <= 5`, [sentimentSignal.ts](bot/src/engines/sentimentSignal.ts), [tradeFilters.ts](bot/src/safety/tradeFilters.ts)) which requires `ML >= 90%` (`FILTER_SENTIMENT_ML_BYPASS=0.90`) to override — solo-blocking `25` BTC, `50` ETH, and `34` SOL clean signal polls over `~72h` (`0` trades across all 3 bots).
+- **VPS Config & Safe Restart (`polybtc15-bot`, `polyeth15-bot`, `polysol15-bot`):** Verified all 3 bots flat (`open=false`, `limit=false`), set `SENTIMENT_ENABLED=false` in `/opt/polybtc15/bot/.env` (inherited by ETH & SOL via stacked `--env-file`), restarted all 3 services, and confirmed `active` status + `PolyBolt` / `CLOB` / `BinanceWS` connections.
+
+## 2026-12-09 — Agent Customizations (`/learn`): `GEMINI.md` Guardrails & `poly15-vps-ops` Skill
+
+- **Root Guardrail Rule ([GEMINI.md](GEMINI.md)):** Added a concise (`2,646` bytes, well under the `24,000`-byte per-file rule cap since `AGENTS.md` is `78,844` bytes) always-on guardrail rule codifying multi-asset isolation (`BTC | ETH | SOL`), flat-bot restart safety, proportional fees/metrics/JEV precision, paired `EARLY` `highEdgeBypass` locks, CSS `justify-content: safe center` + React asset-switch resets, and Windows `rtk` / sequential `typecheck`+`vitest` verification rules.
+- **VPS Runbook Skill ([.agents/skills/poly15-vps-ops/SKILL.md](.agents/skills/poly15-vps-ops/SKILL.md)):** Added a progressive-disclosure operational skill for Windows PowerShell→SSH CRLF-safe quoting, `polyvps` service/port mapping (`3099`/`3199`/`3299`), mandatory pre-restart `state.json` flatness check, `statusServer.ts` `msg.cmd` WS RPC wire format, clean per-asset `\$100.00` evaluation resets, and Study Portal verification.
+
+## 2026-12-09 — Future Update Backlog: Multi-Asset Freeze, ETH/SOL v4 Tape Retrain & Cross-Asset Soft-Correlation Study
+
+- **Freeze & Independence Policy (2–4 Weeks, `DRY_RUN=true`):**
+  - Keep `polybtc15-bot`, `polyeth15-bot`, and `polysol15-bot` running independently with frozen config (`HEAD 5e3ad9b`: `ML 50%` hard floor, `12m` window, `earlyMaxRuleMlGap=0.20`, asset-aware `JEV v5 VETO`, PolyBolt TWAP exact PTB, `All Sessions` ETH/SOL, `btcDistMinPct` `0.035%`/`0.06%`, clean `\$100.00` ETH/SOL start) so evaluation samples remain uncontaminated.
+  - **Do not add hard cross-BTC direction blocking:** cross-asset study (`N=34,530` ETH-BTC `83.63%` same outcome, `r=0.673`; `N=31,446` SOL-BTC `79.95%`, `r=0.599`) confirmed opposite-BTC OOS buckets (`>= 0.035%`) remain profitable (`ETH 60.62% WR / +12.65% ROI`, `SOL 61.68% WR / +14.16% ROI`), while forcing 100% same-direction alignment introduces `3×` correlated wipeout risk on BTC fakeouts.
+- **Queued Future Upgrades (Phased Roadmap):**
+  1. **Phase 1 — Clean Sample & Tape Accumulation (Now – Weeks 3/4):** Reach `>= 30` JEV windows on ETH & SOL (exit Brier `warmup`), `>= 100` settled trades per asset (auto-activate Stage-2 Meta-Labeler), and `3–4` weeks of 1 Hz L2 tapes (`eth15/tape/`, `sol15/tape/`).
+  2. **Phase 2 — ETH/SOL Hybrid Residual v4 + Soft-Correlation Sizing Test (Weeks 3/4):** Train asset-specific Hybrid Residual v4 overlays from ETH/SOL 1 Hz tapes, validate via real L2 ask replay + NautilusTrader `85ms` latency gate (`queue_position=True`), and test OOS whether **`0.5×` soft sizing** when entering opposite a `>= 0.05%` BTC PTB move improves combined portfolio Sharpe.
+  3. **Phase 3 — Live Money Go/No-Go (`DRY_RUN=false`):** Consider micro-size live capital only for assets proving positive margin above CLOB V2 breakeven across `>= 100` clean dry-run trades **and** passing the NautilusTrader L2 replay gate.
+  4. **Ops Follow-Ups (Optional / As Needed):** Monitor OpenRouter JEV spend across all 3 bots; optionally cap `.mc-accel` Study Portal Monte Carlo runs to `50,000` paths for assets with `< 30` settled trades if `poly15-study-refresh` CPU spikes interfere with bot polling.
+
 ## 2026-12-08 — Multi-Asset JEV v5 (`typesafe/jev-1.14` Veto) Enabled on ETH & SOL (`polyeth15-bot`, `polysol15-bot`)
 
 - **Asset-Aware JEV State & Prompt Parameterization ([jevAdvisor.ts](bot/src/ai/jevAdvisor.ts), [jevAdvisor.test.ts](bot/src/ai/__tests__/jevAdvisor.test.ts)):**
@@ -753,11 +779,11 @@
 
 ## Current status
 
-_Last updated: 2026-12-08 22:26 WIB_
+_Last updated: 2026-12-09 09:05 WIB_
 
 | Area | State |
 |---|---|
-| Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
+| Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`, config frozen 2–4w)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
 | JEV / TypeSafe layer | **v5 ACTIVE in VETO** across **BTC, ETH, SOL** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_CALL_ON=policy`, `JEV_SHADOW=false`, `JEV_INDEPENDENT_STATE=true`, `online-platt-v5` + `JEV_BRIER_GATE=true`, per-asset `jev_log.jsonl`/`jev_outcomes.json` & `%`/4-dec asset prompts) |
 | Online ML Calibration | **ACTIVE** on BTC (`ML_ONLINE_CALIBRATION_MODE=active`, rolling Brier self-guard) |
 | Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`)** on BTC |
@@ -765,7 +791,7 @@ _Last updated: 2026-12-08 22:26 WIB_
 | ML models & Registries | **Isolated per asset:** **BTC** (`ml_registry/`, `20261207-p2-4c3518` + `v4-hybrid-20261207`, `36,932` rows, Test `75.43%` Acc / `0.8491` AUC / `+5.28%` Skill); **ETH** (`ml_registry_eth/`, `public/ml-eth/`, `20261208-p2-0f081c`, `40,468` rows `451d`, Test `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill / ECE `0.0182`); **SOL** (`ml_registry_sol/`, `public/ml-sol/`, `20261208-p2-0c8642`, `37,378` rows `406d`, Test `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill / ECE `0.0143`) |
 | Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE on BTC** (`331` depth-2 trees) · **ETH & SOL 1 Hz Tape active** (`eth15/tape/`, `sol15/tape/`) collecting for future v4 overlay |
 | Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B `30%/68c/60c`; `ETH`: `20261208-p2-0f081c` w/ OOS Optimal `50%/68c/62c/0.035%`; `SOL`: `20261208-p2-0c8642` w/ OOS Optimal `50%/68c/62c/0.06%`) |
-| Paper bankrolls | **BTC:** `\$116.54` (`113` settled, `75W/38L` = `66.4%` WR) · **ETH:** `\$100.00` (fresh clean reset) · **SOL:** `\$100.00` (fresh clean reset) |
+| Paper bankrolls | *(2026-12-09 00:08 WIB snapshot)* **BTC:** `\$114.97` (`115` settled, `76W/39L` = `66.1%` WR) · **ETH:** `\$97.39` (`4` settled, `2W/2L`, post-`\$100` reset) · **SOL:** `\$101.65` (`1` settled, `1W/0L`, post-`\$100` reset) |
 | Order router & Maker | **Adaptive Vol FOK + Limit JOIN 35s + Asset-Scaled Cancel-on-Toxicity (`kalman>=0.50bps/s`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** |
 | Blocked sessions | **BTC:** `Europe` blocked (`BLOCKED_SESSIONS=Europe`) · **ETH & SOL:** All sessions enabled (`BLOCKED_SESSIONS=`, OOS-validated) |
 | Safety & Anomaly Gates | **Gate `1e`**, **Gates `20a–20j`**, **Gate `21`** (`twapPhysicsZ`), price-proportional `KinematicKalmanTracker` (`velocityBpsPerSec`) |

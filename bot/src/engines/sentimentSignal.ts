@@ -185,6 +185,7 @@ function classifySentiment(fng) {
  * Returns { block: boolean, reason: string } or null if no extreme detected.
  */
 export function checkExtremeSentiment() {
+  if (BOT_CONFIG.ai?.sentimentEnabled === false) return null;
   if (!_cache || _cache.fng == null) return null;
 
   // Extreme fear (<15) or extreme greed (>85) can be contrarian signals
