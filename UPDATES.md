@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-13 — Anti-Rungkat Live Profile Hardening (`62c` Cap, `45%/50%/55%` ML Floors, `12m` Window) on BTC, ETH & SOL
+
+- **Post-`FnG=5` Loss Audit (`2026-12-12 11:25` – `2026-12-13 11:07 WIB`):**
+  - Diagnosed recent losses across BTC (`1W–4L`, `\$113.45 → \$102.39`), ETH (`3W–2L`, `\$92.67 → \$91.90`), and SOL (`1W–2L`, `\$95.34 → \$90.32`): `5/5` BTC entries fired in `EARLY` (`tl=11.3m–13.3m`) with weak `30%–38%` ML confidence at `63c–66c`, `3/3` SOL entries fired in `EARLY` with `51%–52%` ML at `65c–68c`, and all 3 bots suffered a correlated `DOWN` wipeout at `06:30 WIB`.
+- **Zero-Restart Hot-Apply via `saveModelProfile` WS RPC (`:3099`, `:3199`, `:3299` — all `ok: true, refused: []`):**
+  - **All 3 Bots (`BTC`, `ETH`, `SOL`):** Tightened `softEntryCap=0.62`, `baseHardCap=0.62`, `trendingHardCap=0.62`, `trendingMaxPrice=0.62`, `ultraMlCap=0.65`, `midPhaseMaxPrice=0.60`, `earlyPhaseMaxPrice=0.58`, `limitOrder.maxEntryPrice=0.60`, `dryRunMaxTimeLeft=12`, `trendingMaxTimeLeft=12`, `earlyMaxRuleMlGap=0.20`.
+  - **BTC (`20261207-p2-4c3518`):** Raised `hardMlFloor`/`mlConfMin`/`mlConfRelaxed`/`lateMlMin`/`lateMlRelaxed`/`trendingMlWith`/`limitMlThreshold`/`limitOrder.minMlConfidence`/`fokFallbackMinMlConf` from `0.30` → `0.45` (`trendingMlAgainst=0.50`, `choppyMlMin=0.50`).
+  - **ETH (`20261208-p2-0f081c`):** Kept `hardMlFloor=0.50` (`60%` WR) with the tighter `62c` cap.
+  - **SOL (`20261208-p2-0c8642`):** Raised `hardMlFloor`/`mlConfMin`/`mlConfRelaxed`/`lateMlMin`/`lateMlRelaxed`/`trendingMlWith`/`fokFallbackMinMlConf` from `0.50` → `0.55` (`limitMlThreshold`/`limitOrder.minMlConfidence=0.50`, `trendingMlAgainst=0.58`).
+
 ## 2026-12-12 — Fix `SENTIMENT_ENABLED=false` Bypass in `checkExtremeSentiment()` & Deploy to `polyvps`
 
 - **Root Cause (`11h` Still Blocked After `.env` Change):** `globalRisk.ts` (`refreshGlobalRisk()`) called `fetchSentiment()` on startup regardless of `BOT_CONFIG.ai.sentimentEnabled`, populating `_cache.fng = 5`, while `checkExtremeSentiment()` ([sentimentSignal.ts](bot/src/engines/sentimentSignal.ts)) did not check `BOT_CONFIG.ai?.sentimentEnabled === false` — causing Gate 17 (`tradeFilters.ts`) to keep blocking every entry (`4,290` BTC, `7,210` ETH, `6,349` SOL filter lines since `00:11 WIB`).
@@ -779,19 +789,19 @@
 
 ## Current status
 
-_Last updated: 2026-12-09 09:05 WIB_
+_Last updated: 2026-12-13 11:13 WIB_
 
 | Area | State |
 |---|---|
-| Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`, config frozen 2–4w)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
+| Bots (Multi-Asset) | **3 bots active, DRY RUN (`DRY_RUN=true`, `SENTIMENT_ENABLED=false`)** on `polyvps` (`systemd` sandboxed): `polybtc15-bot` (`:3099`, `0.05` fee, `20261207-p2-4c3518 + Hybrid v4`), `polyeth15-bot` (`:3199`, `0.01` fee, `20261208-p2-0f081c`), `polysol15-bot` (`:3299`, `0.01` fee, `20261208-p2-0c8642`) |
 | JEV / TypeSafe layer | **v5 ACTIVE in VETO** across **BTC, ETH, SOL** (`typesafe/jev-1.14` via OpenRouter, `JEV_MODE=veto`, `JEV_CALL_ON=policy`, `JEV_SHADOW=false`, `JEV_INDEPENDENT_STATE=true`, `online-platt-v5` + `JEV_BRIER_GATE=true`, per-asset `jev_log.jsonl`/`jev_outcomes.json` & `%`/4-dec asset prompts) |
 | Online ML Calibration | **ACTIVE** on BTC (`ML_ONLINE_CALIBRATION_MODE=active`, rolling Brier self-guard) |
 | Stage-2 Meta-Labeler | **AUTO (`ML_META_LABELER_MODE=auto`)** on BTC |
 | Milestone Alerts | **ACTIVE (`milestoneMonitor.ts`, every 15 min)** on BTC — deduplicated Telegram alerts in `bot/data/milestone_state.json` |
 | ML models & Registries | **Isolated per asset:** **BTC** (`ml_registry/`, `20261207-p2-4c3518` + `v4-hybrid-20261207`, `36,932` rows, Test `75.43%` Acc / `0.8491` AUC / `+5.28%` Skill); **ETH** (`ml_registry_eth/`, `public/ml-eth/`, `20261208-p2-0f081c`, `40,468` rows `451d`, Test `76.91%` Acc / `0.8624` AUC / `+4.53%` Skill / ECE `0.0182`); **SOL** (`ml_registry_sol/`, `public/ml-sol/`, `20261208-p2-0c8642`, `37,378` rows `406d`, Test `77.00%` Acc / `0.8650` AUC / `+7.08%` Skill / ECE `0.0143`) |
 | Pipeline v4 / Stage 2 | **Hybrid Residual v4 LIVE on BTC** (`331` depth-2 trees) · **ETH & SOL 1 Hz Tape active** (`eth15/tape/`, `sol15/tape/`) collecting for future v4 overlay |
-| Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ Combo B `30%/68c/60c`; `ETH`: `20261208-p2-0f081c` w/ OOS Optimal `50%/68c/62c/0.035%`; `SOL`: `20261208-p2-0c8642` w/ OOS Optimal `50%/68c/62c/0.06%`) |
-| Paper bankrolls | *(2026-12-09 00:08 WIB snapshot)* **BTC:** `\$114.97` (`115` settled, `76W/39L` = `66.1%` WR) · **ETH:** `\$97.39` (`4` settled, `2W/2L`, post-`\$100` reset) · **SOL:** `\$101.65` (`1` settled, `1W/0L`, post-`\$100` reset) |
+| Model switcher | **Isolated per asset in `MLPanel.tsx`** (`BTC`: 16 models w/ `45% · 62c Anti-Rungkat`, `12m`; `ETH`: `20261208-p2-0f081c` w/ `50% · 62c Cap`; `SOL`: `20261208-p2-0c8642` w/ `55% · 62c Cap`) |
+| Paper bankrolls | *(2026-12-13 11:07 WIB snapshot)* **BTC:** `\$102.39` (`122` settled, `78W/44L` = `63.9%` WR) · **ETH:** `\$91.90` (`12` settled, `6W/6L` = `50.0%` WR, post-`\$100` reset) · **SOL:** `\$90.32` (`6` settled, `2W/4L` = `33.3%` WR, post-`\$100` reset) |
 | Order router & Maker | **Adaptive Vol FOK + Limit JOIN 35s + Asset-Scaled Cancel-on-Toxicity (`kalman>=0.50bps/s`, `VPIN>=0.70`, `lambda>=1.2`, `imb>=28%`) + GhostGuard** |
 | Blocked sessions | **BTC:** `Europe` blocked (`BLOCKED_SESSIONS=Europe`) · **ETH & SOL:** All sessions enabled (`BLOCKED_SESSIONS=`, OOS-validated) |
 | Safety & Anomaly Gates | **Gate `1e`**, **Gates `20a–20j`**, **Gate `21`** (`twapPhysicsZ`), price-proportional `KinematicKalmanTracker` (`velocityBpsPerSec`) |
