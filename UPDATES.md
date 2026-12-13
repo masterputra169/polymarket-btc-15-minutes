@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-13 — `poly15-study` Dynamic Historical Strategy Archives Viewer (`BTC | ETH | SOL`)
+
+- **Static Builder Upgrade ([build-study-site.mjs](scripts/build-study-site.mjs), [studySiteBuilder.test.ts](bot/src/__tests__/studySiteBuilder.test.ts)):**
+  - Replaced hardcoded single-archive lookup (`archive_20261116_pre_alltime_100`) with dynamic `scanAssetArchives()` scanning every `archive_*` folder per asset (`BTC`, `ETH`, `SOL`) through the same `summarizeSettledTrades()` + `sanitizeTradeEntry()` + `redactSecretText()` pipeline, emitting full `eval.archives[]` (label, changed-config note, WR, PF, Net P&L, start→end bankroll, equity curve, phase/side/model breakdown, and last 80 sanitized trades) while preserving backward-compatible `archiveSummary`.
+  - Added `archive_*` folders and `strategy_fingerprint.json` to the `--only-if-changed` build signature so `poly15-study-refresh` automatically publishes new auto-archived strategy epochs.
+- **Interactive Study Portal UI ([study-site/index.html](study-site/index.html), [study-site/app.js](study-site/app.js)):**
+  - Added a **Strategy Dataset Switcher** at the top of Overview + clickable **Oracle PTB & Strategy Archives** epoch table allowing instant switching between `Active Session` and any archived strategy run (updating KPIs, Equity & PnL Curve, Breakdown, and Recent Trades cleanly per asset).
+
 ## 2026-12-13 — Automatic Strategy-Epoch Archive & Bankroll Reset (`\$100`) on Config / Setting / Model Change
 
 - **Feature ([strategyEpoch.ts](bot/src/trading/strategyEpoch.ts), [modelProfiles.ts](bot/src/ml/modelProfiles.ts), [bot/index.ts](bot/index.ts), [strategyEpoch.test.ts](bot/src/trading/__tests__/strategyEpoch.test.ts)):**

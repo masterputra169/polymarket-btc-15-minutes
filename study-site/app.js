@@ -46,6 +46,7 @@ let loadSeq = 0;
 
 const state = {
   activeAsset: getInitialAsset(),
+  selectedArchiveId: 'active',
   site: null,
   models: null,
   studies: null,
@@ -145,6 +146,7 @@ function setAsset(nextAsset) {
   } catch { /* ignore */ }
   if (state.activeAsset === target && state.site) return;
   state.activeAsset = target;
+  state.selectedArchiveId = 'active';
   state.selectedModelId = null;
   state.mcCustomScenario = null;
   state.mcBankrollEdited = false;
@@ -211,28 +213,103 @@ function renderOverview() {
   const am = site.activeModelSummary;
   renderAssetStrip(site.assets);
 
+  const archives = Array.isArray(ev.archives) ? ev.archives : [];
+  const selectedArch = state.selectedArchiveId !== 'active'
+    ? (archives.find((a) => a.id === state.selectedArchiveId) ?? null)
+    : null;
+  if (state.selectedArchiveId !== 'active' && !selectedArch) {
+    state.selectedArchiveId = 'active';
+  }
+  const view = selectedArch || ev;
+  const isArchiveView = Boolean(selectedArch);
+
+  // Interactive Dataset / Strategy Epoch Switcher
+  const swBar = document.getElementById('archive-switcher-bar');
+  swBar?.replaceChildren();
+  if (archives.length > 0 && swBar) {
+    const wrap = h('div', 'card');
+    wrap.style.cssText = 'padding:10px 14px;margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;';
+    const left = h('div');
+    left.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:220px;';
+    const lbl = h('span', 'mono-dim', 'STRATEGY DATASET');
+    lbl.style.cssText = 'font-size:11px;letter-spacing:0.06em;text-transform:uppercase;';
+    const sel = document.createElement('select');
+    sel.setAttribute('aria-label', 'Strategy dataset selector');
+    sel.style.cssText = 'flex:1;min-width:220px;max-width:520px;padding:6px 10px;border-radius:6px;background:rgba(15,23,42,0.85);color:#e2e8f0;border:1px solid rgba(148,163,184,0.28);font-size:12px;';
+    const optActive = document.createElement('option');
+    optActive.value = 'active';
+    optActive.textContent = `Active Session (${ev.totalTrades ?? 0} tr${ev.winRatePct != null ? ` · ${ev.winRatePct}% WR · ${fmtUsd(ev.netPnl, true)}` : ' · Fresh $100 Start'})`;
+    sel.appendChild(optActive);
+    for (const a of archives) {
+      const opt = document.createElement('option');
+      opt.value = a.id;
+      opt.textContent = `Archive: ${a.label} (${a.totalTrades ?? 0} tr${a.winRatePct != null ? ` · ${a.winRatePct}% WR` : ''} · ${fmtUsd(a.netPnl, true)})`;
+      sel.appendChild(opt);
+    }
+    sel.value = isArchiveView ? selectedArch.id : 'active';
+    sel.addEventListener('change', (e) => {
+      state.selectedArchiveId = e.target.value || 'active';
+      renderOverview();
+    });
+    left.appendChild(lbl);
+    left.appendChild(sel);
+    wrap.appendChild(left);
+
+    if (isArchiveView) {
+      const backBtn = h('button', 'btn btn--small', '← Back to Active Session');
+      backBtn.type = 'button';
+      backBtn.addEventListener('click', () => {
+        state.selectedArchiveId = 'active';
+        renderOverview();
+      });
+      wrap.appendChild(backBtn);
+      if (selectedArch.note || selectedArch.modelId) {
+        const noteLine = h('div', 'mono-dim');
+        noteLine.style.cssText = 'width:100%;font-size:11px;padding-top:4px;border-top:1px solid rgba(148,163,184,0.14);';
+        noteLine.textContent = [
+          selectedArch.modelId ? `Model ${selectedArch.modelId}` : null,
+          selectedArch.startBankroll != null && selectedArch.endBankroll != null
+            ? `Bankroll ${fmtUsd(selectedArch.startBankroll)} → ${fmtUsd(selectedArch.endBankroll)}`
+            : null,
+          selectedArch.note || null,
+        ].filter(Boolean).join(' · ');
+        wrap.appendChild(noteLine);
+      }
+    }
+    swBar.appendChild(wrap);
+  }
+
   const equityTitle = document.getElementById('equity-title');
-  if (equityTitle) equityTitle.textContent = `${state.activeAsset} 15m · $100 Fresh Evaluation — Equity & PnL Curve`;
+  if (equityTitle) {
+    equityTitle.textContent = isArchiveView
+      ? `${state.activeAsset} 15m · Archive: ${selectedArch.label} — Equity & PnL Curve`
+      : `${state.activeAsset} 15m · $100 Fresh Evaluation — Equity & PnL Curve`;
+  }
+  const eqBadge = document.getElementById('equity-badge');
+  if (eqBadge) {
+    eqBadge.textContent = isArchiveView ? 'ARCHIVE' : 'LIVE SYNC';
+    eqBadge.className = isArchiveView ? 'badge badge--cyan' : 'badge badge--emerald';
+  }
   const bdSub = document.getElementById('breakdown-sub');
   if (bdSub) bdSub.textContent = `Settled trades win rate & PnL split (CLOB V2 taker fee ${ev.takerFeeRate ?? 0.05}·p·(1−p))`;
 
   const kpiWrap = document.getElementById('overview-kpis');
   kpiWrap?.replaceChildren();
-  const retUsd = (ev.bankroll ?? 100) - (ev.startBankroll ?? 100);
-  const retPct = ev.startBankroll ? (retUsd / ev.startBankroll) * 100 : 0;
+  const retUsd = (view.bankroll ?? 100) - (view.startBankroll ?? 100);
+  const retPct = view.startBankroll ? (retUsd / view.startBankroll) * 100 : 0;
 
   const cards = [
     {
-      k: 'Fresh Eval Capital',
-      v: fmtUsd(ev.bankroll),
+      k: isArchiveView ? 'Archived Final Capital' : 'Fresh Eval Capital',
+      v: fmtUsd(view.bankroll),
       cls: retUsd >= 0 ? 'c-pos' : 'c-neg',
-      hint: `Start ${fmtUsd(ev.startBankroll)} · Net ${fmtUsd(retUsd, true)} (${retPct >= 0 ? '+' : ''}${retPct.toFixed(2)}%)`,
+      hint: `Start ${fmtUsd(view.startBankroll)} · Net ${fmtUsd(retUsd, true)} (${retPct >= 0 ? '+' : ''}${retPct.toFixed(2)}%)`,
     },
     {
-      k: 'Eval Record & Margin',
-      v: ev.winRatePct != null ? `${ev.wins}W–${ev.losses}L (${ev.winRatePct}%)` : '0W–0L',
-      cls: (ev.marginVsBreakevenPp ?? 0) >= 0 ? 'c-pos' : 'c-neg',
-      hint: ev.breakevenWrPct != null ? `BE ${ev.breakevenWrPct}% · Margin ${(ev.marginVsBreakevenPp >= 0 ? '+' : '') + ev.marginVsBreakevenPp}pp` : 'Awaiting first settled trades',
+      k: isArchiveView ? 'Archive Record & Margin' : 'Eval Record & Margin',
+      v: view.winRatePct != null ? `${view.wins}W–${view.losses}L (${view.winRatePct}%)` : '0W–0L',
+      cls: (view.marginVsBreakevenPp ?? 0) >= 0 ? 'c-pos' : 'c-neg',
+      hint: view.breakevenWrPct != null ? `BE ${view.breakevenWrPct}% · Margin ${(view.marginVsBreakevenPp >= 0 ? '+' : '') + view.marginVsBreakevenPp}pp` : 'Awaiting first settled trades',
     },
     {
       k: 'Active ML Model',
@@ -242,9 +319,9 @@ function renderOverview() {
     },
     {
       k: 'Risk & Execution',
-      v: ev.profitFactor != null ? `PF ${ev.profitFactor}` : '—',
-      cls: 'c-pos',
-      hint: `Max DD ${fmtUsd(ev.maxDrawdownUsd)} · Avg ${ev.avgEntryCents != null ? ev.avgEntryCents + '¢' : '—'} · PTB Exact ${ev.ptbHealth ? ev.ptbHealth.exactPct + '%' : '—'}`,
+      v: view.profitFactor != null ? `PF ${view.profitFactor}` : '—',
+      cls: (view.profitFactor ?? 0) >= 1 ? 'c-pos' : 'c-neg',
+      hint: `Max DD ${fmtUsd(view.maxDrawdownUsd)} · Avg ${view.avgEntryCents != null ? view.avgEntryCents + '¢' : '—'} · PTB Exact ${ev.ptbHealth ? ev.ptbHealth.exactPct + '%' : '—'}`,
     },
   ];
   for (const c of cards) {
@@ -255,11 +332,12 @@ function renderOverview() {
     kpiWrap.appendChild(box);
   }
 
-  drawEquityChart(document.getElementById('chart-equity'), ev.equityCurve);
-  document.getElementById('equity-sub').textContent =
-    ev.hasLiveData
+  drawEquityChart(document.getElementById('chart-equity'), view.equityCurve);
+  document.getElementById('equity-sub').textContent = isArchiveView
+    ? `${view.totalTrades} archived trade(s) · peak ${fmtUsd(view.peakBankroll)}${selectedArch.createdAt ? ` · archived ${fmtTime(Date.parse(selectedArch.createdAt))}` : ''}`
+    : (ev.hasLiveData
       ? `${ev.totalTrades} trade(s) in current window · peak ${fmtUsd(ev.peakBankroll)}${ev.evalWindowStart ? ` · since ${ev.evalWindowStart}` : ''}`
-      : 'Local static preview (no VPS bot/data attached — synced live when published on VPS)';
+      : 'Local static preview (no VPS bot/data attached — synced live when published on VPS)');
 
   const amp = document.getElementById('active-model-panel');
   amp?.replaceChildren();
@@ -300,13 +378,13 @@ function renderOverview() {
       bdRows.push([groupName, k, `${v.wins}W–${v.losses}L (${v.trades})`, wr, { text: fmtUsd(v.pnl, true), cls: v.pnl >= 0 ? 'c-pos' : 'c-neg' }]);
     }
   };
-  pushMap('Phase', ev.byPhase);
-  pushMap('Side', ev.bySide);
-  pushMap('Model', ev.byModel);
+  pushMap('Phase', view.byPhase);
+  pushMap('Side', view.bySide);
+  pushMap('Model', view.byModel);
   if (bdRows.length) bd.appendChild(makeTable(['Group', 'Bucket', 'Record', 'WR', 'PnL'], bdRows));
   else bd.appendChild(h('div', 'empty-state', 'Breakdown populates automatically once trades settle.'));
 
-  // PTB & Archive
+  // PTB & Strategy Archives
   const ha = document.getElementById('health-archive-panel');
   ha?.replaceChildren();
   const haGrid = h('div', 'stat-pair-grid');
@@ -321,27 +399,45 @@ function renderOverview() {
   cf.appendChild(h('div', 'stat-mini__v', ev.crossFeed?.trackedTrades > 0 ? `${ev.crossFeed.trackedTrades} tr` : 'Ready'));
   haGrid.appendChild(cf);
 
-  if (ev.archiveSummary) {
-    const ar = ev.archiveSummary;
-    const s2 = h('div', 'stat-mini');
-    s2.appendChild(h('div', 'stat-mini__k', 'Legacy Archive'));
-    s2.appendChild(h('div', 'stat-mini__v', `${ar.wins}W–${ar.losses}L`));
-    haGrid.appendChild(s2);
-    const s3 = h('div', 'stat-mini');
-    s3.appendChild(h('div', 'stat-mini__k', 'Archive WR / End'));
-    s3.appendChild(h('div', 'stat-mini__v', `${ar.winRatePct}% · ${fmtUsd(ar.endBankroll)}`));
-    haGrid.appendChild(s3);
-  }
+  const ac = h('div', 'stat-mini');
+  ac.appendChild(h('div', 'stat-mini__k', 'Saved Epochs'));
+  ac.appendChild(h('div', 'stat-mini__v c-cyan', `${archives.length} archive${archives.length === 1 ? '' : 's'}`));
+  haGrid.appendChild(ac);
   ha.appendChild(haGrid);
+
+  if (archives.length > 0) {
+    const archRows = archives.map((a) => {
+      const activeThis = isArchiveView && selectedArch.id === a.id;
+      const btn = h('button', `btn btn--small ${activeThis ? 'btn--primary' : ''}`, activeThis ? 'Viewing' : 'Inspect');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        state.selectedArchiveId = activeThis ? 'active' : a.id;
+        renderOverview();
+      });
+      return [
+        a.label,
+        `${a.wins ?? 0}W–${a.losses ?? 0}L (${a.winRatePct != null ? a.winRatePct + '%' : '—'})`,
+        a.profitFactor != null ? `PF ${a.profitFactor}` : '—',
+        { text: fmtUsd(a.netPnl, true), cls: (a.netPnl ?? 0) >= 0 ? 'c-pos' : 'c-neg' },
+        fmtUsd(a.endBankroll),
+        btn,
+      ];
+    });
+    const tblWrap = h('div', 'table-wrap');
+    tblWrap.style.marginTop = '10px';
+    tblWrap.appendChild(makeTable(['Strategy Epoch', 'Record (WR)', 'PF', 'Net PnL', 'End', ''], archRows));
+    ha.appendChild(tblWrap);
+  }
 
   // Recent trades
   const rtt = document.getElementById('recent-trades-table');
   rtt?.replaceChildren();
-  document.getElementById('trades-count').textContent = `${ev.recentTrades.length} shown`;
-  if (ev.recentTrades.length === 0) {
-    rtt.appendChild(h('div', 'empty-state', 'No settled trades in the current dataset yet.'));
+  const shownTrades = Array.isArray(view.recentTrades) ? view.recentTrades : [];
+  document.getElementById('trades-count').textContent = `${shownTrades.length} shown${isArchiveView ? ' (archive)' : ''}`;
+  if (shownTrades.length === 0) {
+    rtt.appendChild(h('div', 'empty-state', isArchiveView ? 'No individual trade rows stored in this archive.' : 'No settled trades in the current dataset yet.'));
   } else {
-    const rows = ev.recentTrades.map((t) => {
+    const rows = shownTrades.map((t) => {
       const slugLink = t.slug ? h('a', null, t.slug.replace(/^(btc|eth|sol)-updown-15m-/i, (_, a) => `${a.toLowerCase()}-15m-`)) : h('span', null, '—');
       if (t.slug) { slugLink.href = `https://polymarket.com/event/${t.slug}`; slugLink.target = '_blank'; slugLink.rel = 'noopener noreferrer'; }
       return [

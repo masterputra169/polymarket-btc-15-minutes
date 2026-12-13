@@ -578,14 +578,9 @@ function polyTakerFeePerShare(price, takerFeeRate = 0.05) {
   return takerFeeRate * price * (1 - price);
 }
 
-function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
-  const envFlags = readAssetEnvFlags(repoRoot, spec);
-  const takerFeeRate = envFlags.takerFeeRate ?? spec.takerFeeRate;
-  const state = readJsonSafe(path.join(dataDir, 'state.json'));
-  const rawJournal = readJsonLinesSafe(path.join(dataDir, 'trade_journal.jsonl'));
-  const trades = rawJournal.map(sanitizeTradeEntry).filter(Boolean);
+const ARCHIVE_DIR_RE = /^archive_[a-zA-Z0-9_-]+$/;
 
-  // Determine start baseline cleanly (from env/state; $100 reset if eval run active)
+function summarizeSettledTrades(trades, state, takerFeeRate, maxCurvePoints = 350) {
   let totalWins = 0;
   let totalLosses = 0;
   let grossWinPnl = 0;
@@ -594,9 +589,7 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
   let sumPrices = 0;
   let priceCount = 0;
   let sumBreakeven = 0;
-  // state.bankroll excludes cost already deducted on an unsettled open position, while
-  // state.startOfDayBankroll resets every UTC day — so derive the true starting baseline
-  // by subtracting settled journal PnL from realized bankroll.
+
   const openPosCost = (
     state?.currentPosition &&
     !state.currentPosition.settled &&
@@ -669,10 +662,127 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
   }
 
   const settledCount = totalWins + totalLosses;
-  const winRatePct = settledCount > 0 ? +((totalWins / settledCount) * 100).toFixed(2) : null;
+  const fallbackWins = state?.wins ?? totalWins;
+  const fallbackLosses = state?.losses ?? totalLosses;
+  const fallbackTotal = state?.totalTrades ?? trades.length;
+  const winRatePct = settledCount > 0
+    ? +((totalWins / settledCount) * 100).toFixed(2)
+    : (fallbackWins + fallbackLosses > 0 ? +((fallbackWins / (fallbackWins + fallbackLosses)) * 100).toFixed(2) : null);
   const avgEntryCents = priceCount > 0 ? +((sumPrices / priceCount) * 100).toFixed(2) : null;
   const breakevenWrPct = priceCount > 0 ? +((sumBreakeven / priceCount) * 100).toFixed(2) : null;
   const profitFactor = grossLossPnl > 0 ? +(grossWinPnl / grossLossPnl).toFixed(2) : grossWinPnl > 0 ? 99.9 : null;
+
+  let compactCurve = equityCurve;
+  if (equityCurve.length > maxCurvePoints) {
+    const keepTail = Math.min(120, Math.floor(maxCurvePoints * 0.4));
+    const head = equityCurve.slice(0, equityCurve.length - keepTail);
+    const tail = equityCurve.slice(-keepTail);
+    const step = Math.ceil(head.length / Math.max(10, maxCurvePoints - keepTail));
+    compactCurve = [head[0], ...head.filter((_, i) => i > 0 && i % step === 0), ...tail];
+  }
+
+  return {
+    bankroll: realizedBankroll ?? running,
+    startBankroll: equityCurve[0].bankroll,
+    peakBankroll: trades.length > 0 ? peak : (state?.peakBankroll ?? peak),
+    totalTrades: fallbackTotal,
+    wins: fallbackWins,
+    losses: fallbackLosses,
+    winRatePct,
+    netPnl,
+    avgEntryCents,
+    breakevenWrPct,
+    marginVsBreakevenPp: winRatePct != null && breakevenWrPct != null ? +(winRatePct - breakevenWrPct).toFixed(2) : null,
+    profitFactor,
+    maxDrawdownUsd: maxDd,
+    byPhase,
+    byModel,
+    bySide,
+    equityCurve: compactCurve,
+    recentTrades: trades.slice(-80).reverse(),
+    basisSamples,
+    skewSamples,
+  };
+}
+
+function scanAssetArchives(dataDir, takerFeeRate) {
+  if (!dataDir || !fs.existsSync(dataDir)) return [];
+  const items = [];
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dataDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  for (const ent of entries) {
+    if (!ent.isDirectory() || !ARCHIVE_DIR_RE.test(ent.name)) continue;
+    const archDir = path.join(dataDir, ent.name);
+    const meta = readJsonSafe(path.join(archDir, 'archive_meta.json'));
+    const archState = readJsonSafe(path.join(archDir, 'state.json')) || readJsonSafe(path.join(archDir, 'state.live.json'));
+    const journalPath = ['trade_journal.jsonl', 'trade_journal.live.jsonl']
+      .map((f) => path.join(archDir, f))
+      .find((p) => fs.existsSync(p));
+    const rawJournal = journalPath ? readJsonLinesSafe(journalPath) : [];
+    const trades = rawJournal.map(sanitizeTradeEntry).filter(Boolean);
+    if (!archState && !meta && trades.length === 0) continue;
+
+    const stats = summarizeSettledTrades(trades, archState, takerFeeRate, 200);
+    const tradeTs = trades.map((t) => t.exitedAt ?? t.ts ?? t.enteredAt).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const firstTs = tradeTs.length > 0 ? Math.min(...tradeTs) : null;
+    const lastTs = tradeTs.length > 0 ? Math.max(...tradeTs) : (meta?.createdAt ? Date.parse(meta.createdAt) || null : null);
+    const startBankroll = typeof meta?.startBankroll === 'number' ? meta.startBankroll : stats.startBankroll;
+    const endBankroll = typeof meta?.endBankroll === 'number' ? meta.endBankroll : stats.bankroll;
+    const netPnl = trades.length > 0
+      ? stats.netPnl
+      : (typeof startBankroll === 'number' && typeof endBankroll === 'number' ? Math.round((endBankroll - startBankroll) * 100) / 100 : 0);
+
+    const rawLabel = typeof meta?.label === 'string' && meta.label.trim()
+      ? meta.label.trim()
+      : (ent.name === 'archive_20261116_pre_alltime_100' ? 'Pre-AllTime Legacy Eval Archive' : ent.name.replace(/^archive_/, ''));
+    const rawNote = typeof meta?.note === 'string' && meta.note.trim() ? meta.note.trim() : null;
+
+    items.push({
+      id: ent.name,
+      label: redactSecretText(rawLabel),
+      note: rawNote ? redactSecretText(rawNote) : null,
+      modelId: typeof meta?.modelId === 'string' ? meta.modelId : null,
+      createdAt: typeof meta?.createdAt === 'string' ? meta.createdAt : (lastTs ? new Date(lastTs).toISOString() : null),
+      firstTs,
+      lastTs,
+      startBankroll,
+      endBankroll,
+      bankroll: endBankroll,
+      peakBankroll: stats.peakBankroll,
+      totalTrades: typeof meta?.totalTrades === 'number' && trades.length === 0 ? meta.totalTrades : stats.totalTrades,
+      wins: typeof meta?.wins === 'number' && trades.length === 0 ? meta.wins : stats.wins,
+      losses: typeof meta?.losses === 'number' && trades.length === 0 ? meta.losses : stats.losses,
+      winRatePct: stats.winRatePct,
+      netPnl,
+      avgEntryCents: stats.avgEntryCents,
+      breakevenWrPct: stats.breakevenWrPct,
+      marginVsBreakevenPp: stats.marginVsBreakevenPp,
+      profitFactor: stats.profitFactor,
+      maxDrawdownUsd: stats.maxDrawdownUsd,
+      byPhase: stats.byPhase,
+      byModel: stats.byModel,
+      bySide: stats.bySide,
+      equityCurve: stats.equityCurve,
+      recentTrades: stats.recentTrades,
+    });
+  }
+
+  items.sort((a, b) => (b.lastTs ?? 0) - (a.lastTs ?? 0) || b.id.localeCompare(a.id));
+  return items;
+}
+
+function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
+  const envFlags = readAssetEnvFlags(repoRoot, spec);
+  const takerFeeRate = envFlags.takerFeeRate ?? spec.takerFeeRate;
+  const state = readJsonSafe(path.join(dataDir, 'state.json'));
+  const rawJournal = readJsonLinesSafe(path.join(dataDir, 'trade_journal.jsonl'));
+  const trades = rawJournal.map(sanitizeTradeEntry).filter(Boolean);
+  const summary = summarizeSettledTrades(trades, state, takerFeeRate, 350);
 
   // PTB health summary (last ~256 KB)
   const ptbLines = readJsonLinesSafe(path.join(dataDir, 'ptb_health.jsonl'), 256 * 1024);
@@ -691,16 +801,18 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
     }
   }
 
-  // Legacy pre-reset archive summary (if present)
-  const archState = readJsonSafe(path.join(dataDir, 'archive_20261116_pre_alltime_100', 'state.json'));
-  const archiveSummary = archState ? {
-    label: 'Pre-AllTime Legacy Eval Archive',
-    totalTrades: archState.totalTrades ?? 0,
-    wins: archState.wins ?? 0,
-    losses: archState.losses ?? 0,
-    winRatePct: archState.totalTrades > 0 ? +((archState.wins / archState.totalTrades) * 100).toFixed(2) : null,
-    endBankroll: archState.bankroll ?? null,
-    peakBankroll: archState.peakBankroll ?? null,
+  // Dynamic historical strategy archives (all archive_* folders in dataDir, newest first)
+  const archives = scanAssetArchives(dataDir, takerFeeRate);
+  const legacyArch = archives.find((a) => a.id === 'archive_20261116_pre_alltime_100') || archives[0] || null;
+  const archiveSummary = legacyArch ? {
+    id: legacyArch.id,
+    label: legacyArch.label,
+    totalTrades: legacyArch.totalTrades,
+    wins: legacyArch.wins,
+    losses: legacyArch.losses,
+    winRatePct: legacyArch.winRatePct,
+    endBankroll: legacyArch.endBankroll,
+    peakBankroll: legacyArch.peakBankroll,
   } : null;
 
   const median = (arr) => {
@@ -709,15 +821,6 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
     return +s[Math.floor(s.length / 2)].toFixed(2);
   };
 
-  // Downsample equityCurve cleanly when very long (> 350 points), always keeping start & last 120 points.
-  let compactCurve = equityCurve;
-  if (equityCurve.length > 350) {
-    const head = equityCurve.slice(0, equityCurve.length - 120);
-    const tail = equityCurve.slice(-120);
-    const step = Math.ceil(head.length / 220);
-    compactCurve = [head[0], ...head.filter((_, i) => i > 0 && i % step === 0), ...tail];
-  }
-
   return {
     asset: spec.code,
     botMode: envFlags.dryRun === false ? 'LIVE' : envFlags.dryRun === true ? 'DRY_RUN' : 'PAPER / ENV',
@@ -725,29 +828,29 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
     evalWindowStart: envFlags.evalWindowStart,
     evalTargetTrades: envFlags.evalTargetTrades,
     hasLiveData: Boolean(state || trades.length > 0),
-    bankroll: realizedBankroll ?? running,
-    startBankroll: equityCurve[0].bankroll,
-    peakBankroll: trades.length > 0 ? peak : (state?.peakBankroll ?? peak),
+    bankroll: summary.bankroll,
+    startBankroll: summary.startBankroll,
+    peakBankroll: summary.peakBankroll,
     hasOpenPosition: Boolean(state?.currentPosition && !state.currentPosition.settled),
-    totalTrades: state?.totalTrades ?? trades.length,
-    wins: state?.wins ?? totalWins,
-    losses: state?.losses ?? totalLosses,
-    winRatePct,
-    netPnl,
-    avgEntryCents,
-    breakevenWrPct,
-    marginVsBreakevenPp: winRatePct != null && breakevenWrPct != null ? +(winRatePct - breakevenWrPct).toFixed(2) : null,
-    profitFactor,
-    maxDrawdownUsd: maxDd,
-    byPhase,
-    byModel,
-    bySide,
-    equityCurve: compactCurve,
-    recentTrades: trades.slice(-80).reverse(),
+    totalTrades: summary.totalTrades,
+    wins: summary.wins,
+    losses: summary.losses,
+    winRatePct: summary.winRatePct,
+    netPnl: summary.netPnl,
+    avgEntryCents: summary.avgEntryCents,
+    breakevenWrPct: summary.breakevenWrPct,
+    marginVsBreakevenPp: summary.marginVsBreakevenPp,
+    profitFactor: summary.profitFactor,
+    maxDrawdownUsd: summary.maxDrawdownUsd,
+    byPhase: summary.byPhase,
+    byModel: summary.byModel,
+    bySide: summary.bySide,
+    equityCurve: summary.equityCurve,
+    recentTrades: summary.recentTrades,
     crossFeed: {
-      trackedTrades: basisSamples.length,
-      medianBasisUsd: median(basisSamples),
-      medianSkewUsd: median(skewSamples),
+      trackedTrades: summary.basisSamples.length,
+      medianBasisUsd: median(summary.basisSamples),
+      medianSkewUsd: median(summary.skewSamples),
     },
     ptbHealth: ptbTotal > 0 ? {
       totalPolls: ptbTotal,
@@ -756,6 +859,7 @@ function buildEvalAndHealthBundle(repoRoot, dataDir, spec = ASSET_SPECS[0]) {
       bySource: ptbBySource,
     } : null,
     archiveSummary,
+    archives,
     _settledTrades: trades,
   };
 }
@@ -1067,7 +1171,22 @@ export function buildStudySite(options = {}) {
         path.join(ad, 'ptb_health.jsonl'),
         path.join(ad, 'jev_log.jsonl'),
         path.join(ad, 'jev_outcomes.json'),
+        path.join(ad, 'strategy_fingerprint.json'),
       ];
+      // Watch archive_* directories so newly auto-archived strategy epochs trigger a refresh
+      if (fs.existsSync(ad)) {
+        try {
+          for (const ent of fs.readdirSync(ad, { withFileTypes: true })) {
+            if (ent.isDirectory() && ARCHIVE_DIR_RE.test(ent.name)) {
+              base.push(
+                path.join(ad, ent.name, 'archive_meta.json'),
+                path.join(ad, ent.name, 'state.json'),
+                path.join(ad, ent.name, 'trade_journal.jsonl'),
+              );
+            }
+          }
+        } catch { /* ignore */ }
+      }
       if (spec.code === 'BTC') {
         base.push(
           path.join(ad, 'calibration_study.json'),

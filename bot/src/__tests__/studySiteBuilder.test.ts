@@ -440,4 +440,57 @@ describe('parseUpdatesMd & buildStudySite', () => {
       fs.rmSync(tmpOut, { recursive: true, force: true });
     }
   });
+
+  test('buildStudySite scans dynamic archive_* strategy epochs and redacts secrets', { timeout: 25_000 }, () => {
+    const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-arch-data-'));
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'poly15-study-arch-out-'));
+    const repoRoot = path.resolve(__dirname, '..', '..', '..');
+    try {
+      fs.writeFileSync(path.join(tmpData, 'state.json'), JSON.stringify({ bankroll: 100, peakBankroll: 100, totalTrades: 0, wins: 0, losses: 0 }));
+      fs.writeFileSync(path.join(tmpData, 'trade_journal.jsonl'), '');
+
+      const archDir = path.join(tmpData, 'archive_20261213_cfg_abc12345');
+      fs.mkdirSync(archDir, { recursive: true });
+      fs.writeFileSync(path.join(archDir, 'archive_meta.json'), JSON.stringify({
+        id: 'archive_20261213_cfg_abc12345',
+        label: 'Pre-Config 2026-12-13 (STOIKOV_QUEUE_GATE)',
+        note: 'Changed STOIKOV_QUEUE_GATE Bearer 0000111122223333444455556666777788889999aaaabbbbcccc',
+        modelId: '20261207-p2-4c3518',
+        startBankroll: 100,
+        endBankroll: 102.39,
+        totalTrades: 2,
+        wins: 1,
+        losses: 1,
+        createdAt: '2026-12-13T12:00:00.000Z',
+      }));
+      fs.writeFileSync(path.join(archDir, 'state.json'), JSON.stringify({ bankroll: 102.39, peakBankroll: 105, totalTrades: 2, wins: 1, losses: 1 }));
+      fs.writeFileSync(path.join(archDir, 'trade_journal.jsonl'), [
+        JSON.stringify({ _ts: 1797100000000, entry: { side: 'UP', marketSlug: 'btc-updown-15m-1797099100', tokenPrice: 0.55, orderId: 'secret-ord-1' }, exit: { outcome: 'UP', exitedAt: 1797100000000 }, analysis: { outcome: 'WIN', pnl: 4.50 } }),
+        JSON.stringify({ _ts: 1797100900000, entry: { side: 'DOWN', marketSlug: 'btc-updown-15m-1797100000', tokenPrice: 0.60, tokenId: 'secret-tok-2' }, exit: { outcome: 'UP', exitedAt: 1797100900000 }, analysis: { outcome: 'LOSS', pnl: -2.11 } }),
+      ].join('\n') + '\n');
+
+      buildStudySite({ root: repoRoot, dataDir: tmpData, outDir: tmpOut, monteCarloPaths: 200 });
+
+      const site = JSON.parse(fs.readFileSync(path.join(tmpOut, 'data', 'site.json'), 'utf8'));
+      expect(Array.isArray(site.eval.archives)).toBe(true);
+      expect(site.eval.archives).toHaveLength(1);
+      const arch = site.eval.archives[0];
+      expect(arch.id).toBe('archive_20261213_cfg_abc12345');
+      expect(arch.label).toBe('Pre-Config 2026-12-13 (STOIKOV_QUEUE_GATE)');
+      expect(arch.note).not.toContain('0000111122223333');
+      expect(arch.note).toContain('[REDACTED]');
+      expect(arch.totalTrades).toBe(2);
+      expect(arch.wins).toBe(1);
+      expect(arch.losses).toBe(1);
+      expect(arch.winRatePct).toBe(50);
+      expect(arch.profitFactor).toBe(2.13);
+      expect(arch.equityCurve.length).toBe(3);
+      expect(arch.recentTrades).toHaveLength(2);
+      expect(arch.recentTrades[0]).not.toHaveProperty('orderId');
+      expect(arch.recentTrades[0]).not.toHaveProperty('tokenId');
+    } finally {
+      fs.rmSync(tmpData, { recursive: true, force: true });
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
+  });
 });
