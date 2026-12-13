@@ -508,6 +508,7 @@ export async function monitorLimitOrder({
   kylesLambda = null,
   kylesLambdaR2 = null,
   tradeImbalance = null,
+  hftOrderFlowAlpha = null,
   clobDown = false,
 }, deps): Promise<MonitorLimitOrderResult> {
   const cfg = getEffectiveLimitOrderConfig();
@@ -581,6 +582,7 @@ export async function monitorLimitOrder({
     kylesLambda,
     kylesLambdaR2,
     tradeImbalance,
+    hftOrderFlowAlpha,
   });
   if (toxicPull.cancel) {
     log.info(

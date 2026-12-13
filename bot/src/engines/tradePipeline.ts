@@ -43,6 +43,12 @@ import {
   shouldCancelToxicFlow,
   feeAdjustedEdge,
 } from './makerFillGate.ts';
+import {
+  bakerMcHaleShrink,
+  checkCorrelatedWindowGuard,
+  recordCorrelatedEntry,
+  clearCorrelatedEntry,
+} from '../trading/crossAssetRisk.ts';
 import { routeOrder } from './orderRouter.ts';
 import { estimatedMakerRebate } from './settlementMath.ts';
 import { getEffectiveLimitOrderConfig, getEffectiveMaxBetAmountUsd } from '../ml/modelProfiles.ts';
@@ -300,6 +306,7 @@ function commitDryRunFill(ctx: DryRunCommitContext): true {
   deps.setEntryRegime(regimeInfo?.regime ?? 'moderate');
   deps.recordTradeForMarket(marketSlug);
   deps.recordTradeTimestamp?.();
+  recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug, side: betSide as 'UP' | 'DOWN' });
   entryData.expectedPrice = quotePrice;
   entryData.tokenPrice = dryFillPrice;
   entryData.cost = dryFillCost;
@@ -409,6 +416,7 @@ export function stepDryRunMaker(params: {
   kylesLambda?: number | null;
   kylesLambdaR2?: number | null;
   tradeImbalance?: number | null;
+  hftOrderFlowAlpha?: number | null;
   recentTrades: readonly QueueTradeTick[];
   lastBookQuoteMs: number;
   nowMs?: number;
@@ -445,6 +453,7 @@ export function stepDryRunMaker(params: {
     kylesLambda: params.kylesLambda ?? null,
     kylesLambdaR2: params.kylesLambdaR2 ?? null,
     tradeImbalance: params.tradeImbalance ?? null,
+    hftOrderFlowAlpha: params.hftOrderFlowAlpha ?? null,
   });
   const mlFlip = Boolean(
     params.mlResult?.available &&
@@ -459,6 +468,7 @@ export function stepDryRunMaker(params: {
         ? toxicPull.reason
         : `ml_flip_${params.mlResult.mlSide}_${((params.mlResult.mlConfidence ?? 0) * 100).toFixed(0)}%`;
     log.info(`[DRY RUN] MAKER pulled (${reason}) — no FOK chase`);
+    clearCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug: pending.marketSlug });
     clearPending();
     return { active: false, entered: false, deniedFokForSlug: pending.marketSlug };
   }
@@ -1076,6 +1086,22 @@ export async function executeDirectionalTrade({
     return false;
   }
 
+  // Cross-Asset Correlation Window Guard (Markowitz/Kelly Sigma^-1 * mu):
+  // prevents 3x correlated wipeouts when BTC/ETH/SOL fire same-direction in the same 15m window.
+  const corrGuard = checkCorrelatedWindowGuard({
+    asset: process.env.ASSET || 'BTC',
+    marketSlug,
+    side: betSide as 'UP' | 'DOWN',
+    mlConfidence: mlResult?.available ? mlResult.mlConfidence : null,
+    netEdge: edge?.bestEdge ?? null,
+    fixedShares,
+  });
+  if (!corrGuard.allow) {
+    log.info(`[CrossAsset] Blocked ${betSide}: ${corrGuard.reason}`);
+    noteTapeStage('pre', ['cross_asset_corr']);
+    return false;
+  }
+
   const tokenId = betSide === 'UP' ? poly.tokens.upTokenId : poly.tokens.downTokenId;
   let shares: number;
   if (fixedShares > 0) {
@@ -1137,6 +1163,23 @@ export async function executeDirectionalTrade({
         log.info(`[QuantMath] Gamma dampener: $${effectiveBetAmount.toFixed(2)} \u00d7 ${gammaDamp.toFixed(2)} = $${dampened.toFixed(2)} (${timeLeftMin.toFixed(1)}m left)`);
         effectiveBetAmount = Math.max(0.50, dampened);
       }
+    }
+
+    // Baker & McHale (2013) parameter-uncertainty Kelly shrinkage: mu^2 / (mu^2 + sigma_p^2)
+    if (process.env.BAKER_MCHALE_SIZING === 'true' && edge?.bestEdge != null) {
+      const bmFactor = Math.max(0.45, bakerMcHaleShrink(edge.bestEdge, 0.06));
+      if (bmFactor < 0.99) {
+        const bmScaled = Math.round(effectiveBetAmount * bmFactor * 100) / 100;
+        log.info(`[QuantMath] Baker-McHale shrink: $${effectiveBetAmount.toFixed(2)} × ${bmFactor.toFixed(2)} = $${bmScaled.toFixed(2)} (edge ${(edge.bestEdge * 100).toFixed(1)}%)`);
+        effectiveBetAmount = Math.max(0.50, bmScaled);
+      }
+    }
+
+    // Cross-asset correlation scaling when another bot is already in the same direction this window
+    if (corrGuard.sizeMult < 1.0) {
+      const corrScaled = Math.round(effectiveBetAmount * corrGuard.sizeMult * 100) / 100;
+      log.info(`[CrossAsset] Correlated scaling (${corrGuard.peers.join('+')} same-side): $${effectiveBetAmount.toFixed(2)} × ${corrGuard.sizeMult.toFixed(2)} = $${corrScaled.toFixed(2)}`);
+      effectiveBetAmount = Math.max(0.50, corrScaled);
     }
 
     // Risk of Ruin safety cap (quant formula 7.5): Ensure ruin probability <= 0.5%
@@ -1585,6 +1628,7 @@ export async function executeDirectionalTrade({
     deps.setEntryRegime(regimeInfo?.regime ?? 'moderate');
     deps.recordTradeForMarket(marketSlug);
     deps.recordTradeTimestamp?.(); // H7: hourly trade frequency tracking
+    recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug, side: betSide as 'UP' | 'DOWN' });
     // Populate execution quality fields before snapshot
     entryData.actualPrice = actualPrice;
     entryData.slippagePct = slippagePct;

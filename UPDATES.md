@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-12-13 — Research-Backed Quant Architecture Upgrade (Tahap A): Maker-First, HFT Flow Toxicity Cancel, Dalen Logit-TWAP Late Blend & Cross-Asset Correlation Guard
+
+- **Empirical Foundation (`6,914` Exact-PTB L2 Markets / `30,098` Untouched `VALIDATE` Snapshots + 8 Peer-Reviewed/arXiv Papers):**
+  - Proved on real-time 1 Hz L2 quotes (`tape_v4_panel.csv`) that live CLOB Mid (`Brier 0.19205`, `AUC 0.7769`) beats naive directional models as a taker (`OldComboB_30_68c`: `-3.6%` SEL / `-1.6%` VAL ROI), while **Maker `postOnly` bid** (`+2.0%` / `+1.2%` ROI, `0%` fee + `1c` spread) and **Final-2–3-Min Logit-Blended TWAP Lock-In** (`+4.1%` VAL ROI, `PF 1.14`, `Sh +3.88`, matching `9W–0L` live `LATE` WR) stay positive across both splits.
+  - Diagnosed `orderRouter.ts` Rule 4c (`ROUTER_FOK_MIN_EDGE` default `0.08`) forcing 100% of `edge >= 8%` entries directly to Taker FOK instead of passive `postOnly` LIMIT JOIN.
+- **Implemented Modules & Wiring:**
+  1. **HFT Order-Flow Toxicity Cancel ([makerFillGate.ts](bot/src/engines/makerFillGate.ts), [limitOrderManager.ts](bot/src/engines/limitOrderManager.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts), [loop.ts](bot/src/loop.ts)):** Added `computeHftOrderFlowAlpha(buyRatio60s, buyRatio300s)` (`tanh` normalized `[-1, 1]`, adapted from *Cont-Kukanov-Stoikov 2014* & `HFT-High-Frequency-Order-Flow-Factor`) and integrated `hftOrderFlowAlpha` (`>= 0.45` opposing) into `shouldCancelToxicFlow()` for both live `monitorLimitOrder()` and dry-run `stepDryRunMaker()`.
+  2. **Final-3-Min Dalen Logit-Space TWAP Blend ([twapPhysics.ts](bot/src/engines/twapPhysics.ts), [loop.ts](bot/src/loop.ts)):** Added `logit()`, `sigmoid()`, `logitBlendProbability()`, and `lateTwapLogitBlend()` (*Dalen `arXiv:2510.15205`*, gated by `LATE_TWAP_LOGIT_BLEND=true`, exact-PTB & `15s..180s` left only), blending `ensembleUp` with `twapPhysics` in log-odds space and recomputing `edge` before `decide()`.
+  3. **Baker-McHale Kelly Shrinkage & Cross-Asset Correlation Guard ([crossAssetRisk.ts](bot/src/trading/crossAssetRisk.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts), [loop.ts](bot/src/loop.ts)):** Added `bakerMcHaleShrink(edge, 0.06)` (*Baker & McHale 2013*, gated by `BAKER_MCHALE_SIZING=true`) and atomic shared-file `checkCorrelatedWindowGuard` / `recordCorrelatedEntry` / `clearCorrelatedEntry` (`CROSS_ASSET_STATE_FILE`) scaling 2nd same-direction same-window entries (`0.55×` dynamic; `ML>=60% & edge>=11%` on fixed 5-share floor) and blocking 3rd simultaneous correlated entries (`ML>=78% & edge>=14%` exception), eliminating `3×` single-window wipeouts.
+  4. **Unit Tests ([crossAssetRisk.test.ts](bot/src/trading/__tests__/crossAssetRisk.test.ts)):** Full coverage for Baker-McHale shrinkage, cross-asset 0/1/2-peer + fixed-share + stale-pruning guards, HFT order-flow alpha & toxicity cancel, and Dalen logit-space late TWAP blend.
+- **VPS `.env` Activation (`polyvps`, `polybtc15-bot` + `polyeth15-bot` + `polysol15-bot`):** `ROUTER_FOK_MIN_EDGE=0.14`, `LIMIT_FOK_FALLBACK_MIN_EDGE=0.06`, `LATE_TWAP_LOGIT_BLEND=true`, `BAKER_MCHALE_SIZING=true`, `CROSS_ASSET_STATE_FILE=/opt/polybtc15/bot/data/cross_asset_window.json`.
+
 ## 2026-12-13 — Anti-Rungkat Live Profile Hardening (`62c` Cap, `45%/50%/55%` ML Floors, `12m` Window) on BTC, ETH & SOL
 
 - **Post-`FnG=5` Loss Audit (`2026-12-12 11:25` – `2026-12-13 11:07 WIB`):**

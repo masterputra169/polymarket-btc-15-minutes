@@ -71,7 +71,7 @@ import { fetchTwapWindowPrice } from './adapters/twapWindowPrice.ts';
 import { refreshDeribitIv, getDeribitIvSnapshot } from './adapters/deribitIv.ts';
 import { estimateSettlePrice, BasisTracker, ChainlinkNowcastTracker, KinematicKalmanTracker } from './engines/settlePrice.ts';
 import { computeGarch11Vol } from '../../src/engines/volatility.ts';
-import { twapPhysics, SettleHistory } from './engines/twapPhysics.ts';
+import { twapPhysics, SettleHistory, lateTwapLogitBlend } from './engines/twapPhysics.ts';
 import { scheduleOfficialPtbCheck } from './monitoring/ptbVerifier.ts';
 import {
   getPrice as getChainlinkWssPrice,
@@ -128,7 +128,7 @@ import { saveSignalPerfToDisk } from './adapters/signalPerfStore.ts';
 
 // Shared pure JS modules
 import { computeBetSizing } from '../../src/engines/asymmetricBet.ts';
-import { decide } from '../../src/engines/edge.ts';
+import { decide, computeEdge } from '../../src/engines/edge.ts';
 import {
   getCandleWindowTiming,
   getSessionName,
@@ -201,7 +201,9 @@ import { routeOrder } from './engines/orderRouter.ts';
 import {
   shouldAllowFokFallback,
   classifyCancelReason,
+  computeHftOrderFlowAlpha,
 } from './engines/makerFillGate.ts';
+import { recordCorrelatedEntry } from './trading/crossAssetRisk.ts';
 
 // Safety
 import { shouldHalt, shouldEmergencyCut, validateTrade, validatePrice, recordTradeTimestamp, exportTradeTimestamps, importTradeTimestamps } from './safety/guards.ts';
@@ -1255,6 +1257,7 @@ export async function pollOnce() {
               actualCost: fd.price * fd.size,
               isMaker: true,
             });
+            recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug: fd.marketSlug, side: fd.side as 'UP' | 'DOWN' });
             confirmFill();
             captureEntrySnapshot({
               ...(fd.signalSnapshot ?? {}),   // decision-time block from placement
@@ -1566,10 +1569,13 @@ export async function pollOnce() {
       arb, obFlow, marketPriceMomentum, leadLagImpulse,
       pathEfficiency, peakUpGapRatio, peakDownGapRatio,
       scored, timeAware, ruleEdge,
-      mlResult, ensembleUp, ensembleDown, mlAgreesWithRules,
-      edge, session, crossFeed, v4Signals,
+      mlResult, mlAgreesWithRules,
+      session, crossFeed, v4Signals,
       mcResult: mcResultRaw,
     } = sig;
+    let ensembleUp = sig.ensembleUp;
+    let ensembleDown = sig.ensembleDown;
+    let edge = sig.edge;
 
     // Null out MC when disabled — prevents noise from GBM random walk affecting sizing/gates
     const mcResult = BOT_CONFIG.monteCarlo.enabled ? mcResultRaw : null;
@@ -2134,30 +2140,12 @@ export async function pollOnce() {
       }
     }
 
-    // ── 7. Decision ──
-    const rec: ReturnType<typeof decide> & { strength?: string; edge?: number } = decide({
-      remainingMinutes: timeLeftMin,
-      edgeUp: edge.edgeUp, edgeDown: edge.edgeDown,
-      modelUp: ensembleUp, modelDown: ensembleDown,
-      effectiveUp: edge.effectiveUp, effectiveDown: edge.effectiveDown,
-      breakdown: scored.breakdown,
-      multiTfConfirmed: multiTfConfirm?.agreement ?? false,
-      mlConfidence: mlResult.available ? mlResult.mlConfidence : null,
-      mlAgreesWithRules,
-      regimeInfo,
-      session: getSessionName(),
-      calibratedThresholds: getEffectivePhaseThresholds(getCalibratedPhaseThresholds()),
-      smartFlowSignal,
-    });
-    rec.strength = rec.confidence;
-    rec.edge = edge.bestEdge;
-
-    // Market tape decision trail (record only, never throws): what this poll decided.
-    // Record-only: the TWAP arithmetic's P(UP) for the tape (engines/twapPhysics.ts).
+    // ── 6b. TWAP Physics nowcast + optional Dalen (arXiv:2510.15205) late-3m logit blend ──
     let phys = null;
     let physNowcast = null;
+    const isExactPtbNow = Boolean(marketSlug && priceToBeat.slug === marketSlug && isExactPtbSource(priceToBeat.source));
     try {
-      if (marketSlug && priceToBeat.slug === marketSlug && isExactPtbSource(priceToBeat.source)) {
+      if (isExactPtbNow) {
         const nowP = Date.now();
         const ticksShort = getSpotTicksBetween(nowP - 121_000, nowP);
         const ticksLong = getSpotTicksBetween(nowP - 900_000, nowP);
@@ -2180,6 +2168,47 @@ export async function pollOnce() {
           : phys;
       }
     } catch { phys = null; physNowcast = null; }
+
+    if (process.env.LATE_TWAP_LOGIT_BLEND === 'true') {
+      const blended = lateTwapLogitBlend({
+        probUp: ensembleUp,
+        twapProbUp: physNowcast?.p ?? phys?.p ?? null,
+        secsLeft: timeLeftMin != null ? timeLeftMin * 60 : null,
+        ptbExact: isExactPtbNow,
+      });
+      if (blended.blended) {
+        ensembleUp = blended.probUp;
+        ensembleDown = 1 - blended.probUp;
+        edge = computeEdge({
+          modelUp: ensembleUp,
+          modelDown: ensembleDown,
+          marketYes: marketUp,
+          marketNo: marketDown,
+          orderbookUp,
+          orderbookDown,
+        });
+      }
+    }
+
+    // ── 7. Decision ──
+    const rec: ReturnType<typeof decide> & { strength?: string; edge?: number } = decide({
+      remainingMinutes: timeLeftMin,
+      edgeUp: edge.edgeUp, edgeDown: edge.edgeDown,
+      modelUp: ensembleUp, modelDown: ensembleDown,
+      effectiveUp: edge.effectiveUp, effectiveDown: edge.effectiveDown,
+      breakdown: scored.breakdown,
+      multiTfConfirmed: multiTfConfirm?.agreement ?? false,
+      mlConfidence: mlResult.available ? mlResult.mlConfidence : null,
+      mlAgreesWithRules,
+      regimeInfo,
+      session: getSessionName(),
+      calibratedThresholds: getEffectivePhaseThresholds(getCalibratedPhaseThresholds()),
+      smartFlowSignal,
+    });
+    rec.strength = rec.confidence;
+    rec.edge = edge.bestEdge;
+
+    // Market tape decision trail (record only, never throws): what this poll decided.
     const jevLatestRaw = getJevLatestForTape();
     // Tape context: only when the cached decision belongs to this market.
     const jevLatest = jevLatestRaw && jevLatestRaw.slug === (marketSlug || null) ? jevLatestRaw : null;
@@ -2574,6 +2603,10 @@ export async function pollOnce() {
           const limSideProb = limSideForMon === 'UP' ? ensembleUp
             : limSideForMon === 'DOWN' ? ensembleDown : null;
           const flowForMon = getOrderFlowFeatures();
+          const hftAlphaForMon = computeHftOrderFlowAlpha(
+            volDelta?.buyRatio60s ?? volDelta?.buyRatio ?? null,
+            volDelta?.buyRatio300s ?? volDelta?.buyRatio ?? null,
+          );
           const monResult = await monitorLimitOrder({
             mlConfidence: mlResult.available ? mlResult.mlConfidence : null,
             mlSide: mlResult.available ? mlResult.mlSide : null,
@@ -2588,6 +2621,7 @@ export async function pollOnce() {
             kylesLambda: flowForMon.kylesLambda,
             kylesLambdaR2: flowForMon.kylesLambdaR2,
             tradeImbalance: flowForMon.tradeImbalance,
+            hftOrderFlowAlpha: hftAlphaForMon,
             clobDown: !clobFeed.usable,
             btcPrice: settlePrice,
             priceToBeat: priceToBeat.value,
@@ -2607,6 +2641,7 @@ export async function pollOnce() {
               actualCost: fd.price * fd.size,
               isMaker: true,
             });
+            recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug: fd.marketSlug, side: fd.side as 'UP' | 'DOWN' });
             confirmFill(); // Fix #1: limit order fills are confirmed (order gone from book = filled)
             entryRegime = regimeInfo?.regime ?? 'moderate';
             recordTradeForMarket(fd.marketSlug);
@@ -2651,6 +2686,7 @@ export async function pollOnce() {
               actualCost: fd.price * fd.size,
               isMaker: true,
             });
+            recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug: fd.marketSlug, side: fd.side as 'UP' | 'DOWN' });
             confirmFill(); // Fix #1: partial fill confirmed (tokens on-chain from matched portion)
             entryRegime = regimeInfo?.regime ?? 'moderate';
             recordTradeForMarket(fd.marketSlug);
@@ -2739,6 +2775,7 @@ export async function pollOnce() {
                 actualCost: fd.price * fd.size,
                 isMaker: true,
               });
+              recordCorrelatedEntry({ asset: process.env.ASSET || 'BTC', marketSlug: fd.marketSlug, side: fd.side as 'UP' | 'DOWN' });
               confirmFill(); // Fix #1: phantom fill = tokens already on-chain (order was filled before cancel)
               entryRegime = regimeInfo?.regime ?? 'moderate';
               recordTradeForMarket(fd.marketSlug);
@@ -2786,6 +2823,10 @@ export async function pollOnce() {
 
     if (BOT_CONFIG.dryRun && process.env.DRY_RUN_QUEUE_SIM === 'true' && !settlementPending && hasActiveDryRunMaker()) {
       const flowForMaker = getOrderFlowFeatures();
+      const hftAlphaForMaker = computeHftOrderFlowAlpha(
+        volDelta?.buyRatio60s ?? volDelta?.buyRatio ?? null,
+        volDelta?.buyRatio300s ?? volDelta?.buyRatio ?? null,
+      );
       const qStep = stepDryRunMaker({
         marketSlug,
         timeLeftMin,
@@ -2808,6 +2849,7 @@ export async function pollOnce() {
         kylesLambda: flowForMaker.kylesLambda,
         kylesLambdaR2: flowForMaker.kylesLambdaR2,
         tradeImbalance: flowForMaker.tradeImbalance,
+        hftOrderFlowAlpha: hftAlphaForMaker,
         recentTrades: getClobRecentTrades(),
         lastBookQuoteMs: getLastBookQuoteMs(),
       });

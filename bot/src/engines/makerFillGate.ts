@@ -122,6 +122,27 @@ export function shouldCancelTwapAdverse({
 }
 
 /**
+ * High-Frequency Order Flow Alpha normalized to [-1, 1], adapted from
+ * Cont-Kukanov-Stoikov (2014) OFI & HFT-High-Frequency-Order-Flow-Factor
+ * (short-window 60s aggressive flow vs 300s baseline volume ratio via tanh).
+ * Positive => aggressive buyer surge; Negative => aggressive seller surge.
+ */
+export function computeHftOrderFlowAlpha(
+  buyRatio60s: number | null | undefined,
+  buyRatio300s: number | null | undefined,
+): number | null {
+  if (!Number.isFinite(buyRatio60s) || !Number.isFinite(buyRatio300s)) return null;
+  const b60 = Math.max(0.01, Math.min(0.99, buyRatio60s as number));
+  const b300 = Math.max(0.05, Math.min(0.95, buyRatio300s as number));
+  const s60 = 1 - b60;
+  const s300 = 1 - b300;
+  const posRatio = b60 / s300;
+  const negRatio = s60 / b300;
+  const raw = posRatio >= negRatio ? Math.tanh(posRatio - 1) : -Math.tanh(negRatio - 1);
+  return Math.max(-1, Math.min(1, Math.round(raw * 1000) / 1000));
+}
+
+/**
  * Maker adverse-selection guard (Cancel-on-Toxicity): pull a resting bid before
  * informed flow or a sudden BTC impulse dumps into it.
  * Strict no-op when inputs are null/unavailable.
@@ -135,12 +156,14 @@ export function shouldCancelToxicFlow({
   kylesLambda = null,
   kylesLambdaR2 = null,
   tradeImbalance = null,
+  hftOrderFlowAlpha = null,
   minKalmanVelUsdPerSec = 3.0,
   minKalmanVelBpsPerSec = 0.5,
   minVpin = 0.70,
   minKylesLambda = 1.2,
   minKylesLambdaR2 = 0.15,
   minOpposingImbalance = 0.28,
+  minOpposingHftAlpha = 0.45,
 }: {
   side: 'UP' | 'DOWN' | string | null | undefined;
   leadLagDirection?: 'UP' | 'DOWN' | string | null;
@@ -150,12 +173,14 @@ export function shouldCancelToxicFlow({
   kylesLambda?: number | null;
   kylesLambdaR2?: number | null;
   tradeImbalance?: number | null;
+  hftOrderFlowAlpha?: number | null;
   minKalmanVelUsdPerSec?: number;
   minKalmanVelBpsPerSec?: number;
   minVpin?: number;
   minKylesLambda?: number;
   minKylesLambdaR2?: number;
   minOpposingImbalance?: number;
+  minOpposingHftAlpha?: number;
 }): { cancel: boolean; reason: string | null } {
   if (side !== 'UP' && side !== 'DOWN') return { cancel: false, reason: null };
 
@@ -202,6 +227,17 @@ export function shouldCancelToxicFlow({
           reason: `toxic_lambda_${kylesLambda.toFixed(2)}c_imb_${(opposingImb * 100).toFixed(0)}%`,
         };
       }
+    }
+  }
+
+  // 4. Aggressive external Binance HFT order-flow surge opposing our resting bid ([-1, 1])
+  if (hftOrderFlowAlpha != null && Number.isFinite(hftOrderFlowAlpha)) {
+    const opposingAlpha = side === 'UP' ? -hftOrderFlowAlpha : hftOrderFlowAlpha;
+    if (opposingAlpha >= minOpposingHftAlpha) {
+      return {
+        cancel: true,
+        reason: `toxic_hft_flow_${hftOrderFlowAlpha >= 0 ? '+' : ''}${hftOrderFlowAlpha.toFixed(2)}`,
+      };
     }
   }
 

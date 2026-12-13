@@ -111,6 +111,64 @@ export class SettleHistory {
   }
 }
 
+/** Clamped log-odds transform logit(p) = ln(p / (1 - p)). */
+export function logit(p: number): number {
+  const c = Math.max(1e-4, Math.min(1 - 1e-4, p));
+  return Math.log(c / (1 - c));
+}
+
+/** Inverse logit σ(x) = 1 / (1 + e^-x). */
+export function sigmoid(x: number): number {
+  const c = Math.max(-20, Math.min(20, x));
+  return 1 / (1 + Math.exp(-c));
+}
+
+/**
+ * Logit-space probability blend (Dalen, arXiv:2510.15205):
+ * combines model and Chainlink TWAP physics beliefs linearly in log-odds space.
+ */
+export function logitBlendProbability(pModel: number, pTwap: number, wTwap = 0.5): number {
+  const w = Math.max(0, Math.min(1, wTwap));
+  return sigmoid((1 - w) * logit(pModel) + w * logit(pTwap));
+}
+
+/**
+ * Final-3-minute logit-space TWAP lock-in blend (empirically positive in both
+ * SELECT & untouched VALIDATE on exact-PTB real L2 asks). Strict pass-through
+ * outside the late window or when PTB is not exact.
+ */
+export function lateTwapLogitBlend({
+  probUp,
+  twapProbUp,
+  secsLeft,
+  ptbExact,
+  maxSecsLeft = 180,
+  minSecsLeft = 15,
+  wTwap = 0.5,
+}: {
+  probUp: number;
+  twapProbUp: number | null | undefined;
+  secsLeft: number | null | undefined;
+  ptbExact: boolean;
+  maxSecsLeft?: number;
+  minSecsLeft?: number;
+  wTwap?: number;
+}): { probUp: number; blended: boolean } {
+  if (
+    !ptbExact ||
+    !Number.isFinite(probUp) ||
+    twapProbUp == null ||
+    !Number.isFinite(twapProbUp) ||
+    secsLeft == null ||
+    !Number.isFinite(secsLeft) ||
+    secsLeft > maxSecsLeft ||
+    secsLeft < minSecsLeft
+  ) {
+    return { probUp, blended: false };
+  }
+  return { probUp: logitBlendProbability(probUp, twapProbUp, wTwap), blended: true };
+}
+
 export interface TwapPhysics {
   /** P(UP) from the TWAP arithmetic. */
   p: number;
