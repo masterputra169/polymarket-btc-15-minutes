@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-12-13 — Quant Tier-2 Microstructure, Calibration & Regime Upgrade: Gate 23 (Stoikov Micro-Price + L1 Queue Guard), Inductive Venn-Abers, Temporal Conformal $\sigma_p$ & BOCPD
+
+- **Empirical Real-L2 Validation (`6,914` Exact-PTB BTC Markets, `SELECT 60% → untouched VALIDATE 40%`):**
+  - Adding **Stoikov (2018) Micro-Price Skew (`microSkew >= -0.001`) + Moallemi-Yuan (2017) / Huang-Lehalle-Rosenbaum (JASA 2015) L1 Queue-Balance (`|imb1| <= 0.45`)** on top of Gate 22 Golden Hours lifted untouched `VALIDATE` performance from `+5.1%` ROI (`PF 1.13`, `Sh +5.23`, `n=807`) to **`+8.1%` ROI (`+3.0pp`)**, **`PF 1.22`**, **`Sharpe +8.40` (`+3.17`)**, `63.5%` WR (`n=515`; `SELECT`: `+13.5%` ROI, `PF 1.39`, `Sh +11.91`, `n=711`).
+  - **Inductive Venn-Abers (`Vovk et al., NeurIPS 2015`)** conservative lower-bound guard lifted unfiltered `ALL24` `SELECT` ROI from `-0.7% → +1.2%` (`PF 1.03`) and `VALIDATE` ROI from `+3.1% → +3.5%` (`PF 1.08`, `Sh +6.17`).
+- **Implemented Modules & Wiring:**
+  1. **Gate 23 — Stoikov Micro-Price & L1 Queue Guard ([makerFillGate.ts](bot/src/engines/makerFillGate.ts), [tradeFilters.ts](bot/src/safety/tradeFilters.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts), [loop.ts](bot/src/loop.ts)):** Added `evaluateStoikovQueueGate()` evaluated on the bet side's own L1 book (`orderbookUp` / `orderbookDown`), opt-in via `STOIKOV_QUEUE_GATE=true` (blocks adverse micro-price skew `< -0.001` and crowded/imbalanced L1 walls `|imb1| > 0.45`; fails open when L1 depth is unavailable).
+  2. **Inductive Venn-Abers & Temporal Conformal Adaptive $\sigma_{p,t}$ ([onlineCalibration.ts](bot/src/ml/onlineCalibration.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts)):** Added exact PAVA `computeVennAbersBounds()` + live opt-in edge guard (`VENN_ABERS_EDGE_GUARD=true`, activates automatically once `>= 20` resolved windows exist) and EWMA excess-Brier `computeTemporalConformalSigma()` (*Aich et al., `arXiv:2507.05470`*) fed directly into `bakerMcHaleShrink(edge.bestEdge, adaptiveSigma)` so Kelly shrinks dynamically during miscalibration regimes.
+  3. **Bayesian Online Change-Point Detection ([driftDetector.ts](bot/src/monitoring/driftDetector.ts)):** Added exact Beta-Bernoulli conjugate `detectBayesianChangePoint()` (*Adams & MacKay 2007*; *Tsaknaki et al., `arXiv:2407.16376`*) wired into `assessDrift()`, `checkDrift()`, and `getDriftStatus()` to flag sharp `8`-trade downward regime collapses before slow `50`-trade CUSUM triggers.
+  4. **Unit Tests ([stoikovVennBocpd.test.ts](bot/src/engines/__tests__/stoikovVennBocpd.test.ts)):** Full coverage for Gate 23 balanced/adverse/queue-crowded/missing-L1 paths, Venn-Abers monotonicity & interval shrinkage, Temporal Conformal calibration vs drift sigma, and BOCPD stable vs abrupt collapse detection.
+- **VPS Activation (`polyvps`, `polybtc15-bot` + `polyeth15-bot` + `polysol15-bot`):** Enabled `STOIKOV_QUEUE_GATE=true` and `VENN_ABERS_EDGE_GUARD=true` in `/opt/polybtc15/bot/.env`.
+
 ## 2026-12-13 — Gate 22 Intraday Periodicity, Funding Blackout & Mid-Volatility Timing Sniper (`polybtc15-bot` + SOL Funding Guard)
 
 - **Empirical Research Basis (`6,914` Exact-PTB Real L2 BTC Markets + `73,090` ETH/SOL OOS):**

@@ -126,6 +126,117 @@ export function detectAdwinDrift(
   return best;
 }
 
+export interface BocpdResult {
+  changePointDetected: boolean;
+  recentShiftProb: number;
+  mapRunLength: number;
+  postMean: number | null;
+  recentWinRate: number | null;
+  priorWinRate: number | null;
+}
+
+/**
+ * Bayesian Online Change-Point Detection (BOCPD, Adams & MacKay 2007;
+ * Tsaknaki, Lillo & Mazzarisi, arXiv:2407.16376) for binary win/loss streams
+ * using exact Beta-Bernoulli conjugate run-length posteriors.
+ * Flags a sudden downward regime shift within `recentWindow` trades (default 8)
+ * rather than waiting 50 trades for CUSUM.
+ */
+export function detectBayesianChangePoint(
+  outcomes: readonly boolean[],
+  opts: {
+    hazardRate?: number;
+    priorAlpha?: number;
+    priorBeta?: number;
+    recentWindow?: number;
+    probThreshold?: number;
+    minDropPp?: number;
+  } = {},
+): BocpdResult {
+  const n = outcomes.length;
+  const recentWindow = opts.recentWindow ?? 8;
+  if (n < recentWindow + 6) {
+    return {
+      changePointDetected: false,
+      recentShiftProb: 0,
+      mapRunLength: n,
+      postMean: null,
+      recentWinRate: null,
+      priorWinRate: null,
+    };
+  }
+
+  const h = Math.max(1e-4, Math.min(0.5, opts.hazardRate ?? 1 / 30));
+  const a0 = opts.priorAlpha ?? 2;
+  const b0 = opts.priorBeta ?? 2;
+  const probThreshold = opts.probThreshold ?? 0.45;
+  const minDropPp = opts.minDropPp ?? 0.12;
+
+  // Run-length distribution R[r] = P(r_t = r | x_{1:t}) with conjugate Beta(alpha[r], beta[r])
+  let probs = [1.0];
+  let alphas = [a0];
+  let betas = [b0];
+
+  for (let t = 0; t < n; t++) {
+    const x = outcomes[t] ? 1 : 0;
+    const nextProbs = new Array<number>(probs.length + 1).fill(0);
+    const nextAlphas = new Array<number>(probs.length + 1);
+    const nextBetas = new Array<number>(probs.length + 1);
+
+    let cpMass = 0;
+    let total = 0;
+    const pred0 = x === 1 ? (a0 / (a0 + b0)) : (b0 / (a0 + b0));
+    for (let r = 0; r < probs.length; r++) {
+      const pMean = alphas[r] / (alphas[r] + betas[r]);
+      const pred = x === 1 ? pMean : (1 - pMean);
+      const growth = probs[r] * pred * (1 - h);
+      cpMass += probs[r] * pred0 * h;
+      nextProbs[r + 1] = growth;
+      nextAlphas[r + 1] = alphas[r] + x;
+      nextBetas[r + 1] = betas[r] + (1 - x);
+      total += growth;
+    }
+    nextProbs[0] = cpMass;
+    nextAlphas[0] = a0 + x;
+    nextBetas[0] = b0 + (1 - x);
+    total += cpMass;
+
+    const inv = total > 0 ? 1 / total : 1 / nextProbs.length;
+    for (let r = 0; r < nextProbs.length; r++) nextProbs[r] *= inv;
+    probs = nextProbs;
+    alphas = nextAlphas;
+    betas = nextBetas;
+  }
+
+  let recentShiftProb = 0;
+  let mapRunLength = 0;
+  let maxP = -1;
+  let postMean = 0;
+  for (let r = 0; r < probs.length; r++) {
+    if (r <= recentWindow) recentShiftProb += probs[r];
+    if (probs[r] > maxP) {
+      maxP = probs[r];
+      mapRunLength = r;
+    }
+    postMean += probs[r] * (alphas[r] / (alphas[r] + betas[r]));
+  }
+
+  const recentSlice = outcomes.slice(-recentWindow);
+  const priorSlice = outcomes.slice(0, n - recentWindow);
+  const recentWinRate = recentSlice.filter(Boolean).length / recentSlice.length;
+  const priorWinRate = priorSlice.filter(Boolean).length / priorSlice.length;
+  const downwardShift = priorWinRate - recentWinRate >= minDropPp;
+
+  return {
+    changePointDetected: downwardShift && recentShiftProb >= probThreshold,
+    recentShiftProb: +recentShiftProb.toFixed(4),
+    mapRunLength,
+    postMean: +postMean.toFixed(4),
+    recentWinRate: +recentWinRate.toFixed(4),
+    priorWinRate: +priorWinRate.toFixed(4),
+  };
+}
+
 // ── CUSUM in-memory state (persisted across calls) ──
 let cusumState = {
   sum: 0,           // CUSUM accumulator (negative = model underperforming)
@@ -322,6 +433,8 @@ export interface DriftAssessment {
   hardFire: boolean;
   cusumFire: boolean;
   confFire: boolean;
+  bocpdFire: boolean;
+  bocpd: BocpdResult;
   driftDetected: boolean;
 }
 
@@ -346,6 +459,8 @@ export function assessDrift(
   const hardFire = drop >= (cfg.wrDropPp / 100) || dropRecent >= ((cfg.wrDropPp + 5) / 100);
   const cusumFire = cusumScore >= cfg.cusumThreshold;
   const confFire = avgConf != null && baselineConf != null && (baselineConf - avgConf) >= cfg.confDrop;
+  const bocpd = detectBayesianChangePoint(trades.map(t => t.mlWasRight));
+  const bocpdFire = bocpd.changePointDetected;
   return {
     trades: trades.length,
     accuracy,
@@ -355,7 +470,9 @@ export function assessDrift(
     hardFire,
     cusumFire,
     confFire,
-    driftDetected: hardFire || cusumFire,
+    bocpdFire,
+    bocpd,
+    driftDetected: hardFire || cusumFire || bocpdFire,
   };
 }
 
@@ -421,7 +538,7 @@ export function checkDrift() {
     confDrop: CFG.confDrop,
   });
 
-  const { hardFire, cusumFire, confFire, avgConf } = assessment;
+  const { hardFire, cusumFire, confFire, bocpdFire, bocpd, avgConf } = assessment;
 
   const result: Record<string, any> = {
     ...assessment,
@@ -437,11 +554,12 @@ export function checkDrift() {
     baselineConf:    baselineConf != null ? pct(baselineConf) : null,
     recentConf:      recentConf != null ? pct(recentConf) : null,
     cusumScore:      Math.round(cusumState.sum * 100) / 100,
+    bocpdShiftProb:  pct(bocpd.recentShiftProb),
   };
 
   log.info(
     `Drift check: acc=${result.accuracy}% (${result.drop > 0 ? '-' : '+'}${Math.abs(result.drop).toFixed(1)}pp vs live baseline ${result.baseline}%) ` +
-    `| recent=${result.recentAccuracy}% | CUSUM=${result.cusumScore} | ` +
+    `| recent=${result.recentAccuracy}% | CUSUM=${result.cusumScore} | BOCPD=${result.bocpdShiftProb}% | ` +
     `conf=${result.avgConf != null ? result.avgConf + '%' : 'N/A'} | ` +
     `${trades.length} window / ${reference.length} ref | drift=${result.driftDetected ? '⚠️ YES' : 'NO'}`
   );
@@ -481,6 +599,7 @@ export function checkDrift() {
   const gates = [
     hardFire  && `hard(drop=${result.drop.toFixed(1)}pp)`,
     cusumFire && `CUSUM(score=${result.cusumScore})`,
+    bocpdFire && `BOCPD(p=${result.bocpdShiftProb}%,r=${bocpd.mapRunLength})`,
   ].filter(Boolean).join(', ');
 
   log.warn(
@@ -579,6 +698,7 @@ export function getDriftStatus() {
     modelBaseline:   pct(loadBaseline()),
     cusumScore:      Math.round(cusumState.sum * 100) / 100,
     cusumThreshold:  CFG.cusumThreshold,
+    bocpd:           detectBayesianChangePoint(trades.map(t => t.mlWasRight)),
     lastDriftTs:     state.lastDriftTs || null,
     lastRetrainTs:   state.lastRetrainTs || null,
     autoRetrain:     CFG.autoRetrain,

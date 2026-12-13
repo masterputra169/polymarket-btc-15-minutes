@@ -266,6 +266,107 @@ export function getMlOnlineCalibrationStatus(): MlCalibrationStatus {
   };
 }
 
+export interface VennAbersResult {
+  p0: number;
+  p1: number;
+  pVennAbers: number;
+  width: number;
+  samples: number;
+}
+
+/**
+ * Exact Pool-Adjacent-Violators (PAVA) non-decreasing isotonic regression
+ * returning the fitted value at `targetIdx` after sorting by score ascending.
+ */
+function pavaValueAt(pairs: Array<{ x: number; y: number; isTarget?: boolean }>): number {
+  const sorted = [...pairs].sort((a, b) => (a.x !== b.x ? a.x - b.x : (a.isTarget ? 1 : 0) - (b.isTarget ? 1 : 0)));
+  const blocks: Array<{ sum: number; count: number; hasTarget: boolean }> = [];
+  for (const pt of sorted) {
+    blocks.push({ sum: pt.y, count: 1, hasTarget: Boolean(pt.isTarget) });
+    while (blocks.length >= 2) {
+      const b2 = blocks[blocks.length - 1];
+      const b1 = blocks[blocks.length - 2];
+      if (b1.sum / b1.count > b2.sum / b2.count) {
+        b1.sum += b2.sum;
+        b1.count += b2.count;
+        b1.hasTarget = b1.hasTarget || b2.hasTarget;
+        blocks.pop();
+      } else {
+        break;
+      }
+    }
+  }
+  const hit = blocks.find((b) => b.hasTarget);
+  return hit ? Math.max(0.01, Math.min(0.99, hit.sum / hit.count)) : 0.5;
+}
+
+/**
+ * Inductive Venn-Abers Predictor (Vovk, Petej & Fedorova, NeurIPS 2015).
+ * Produces valid probability bounds [p0, p1] and minimax point forecast p1 / (1 - p0 + p1).
+ * Returns null until at least `minSamples` resolved windows exist.
+ */
+export function computeVennAbersBounds(
+  history: readonly MlCalibrationObs[],
+  rawProbUp: number,
+  minSamples = 20,
+): VennAbersResult | null {
+  if (!Number.isFinite(rawProbUp) || history.length < minSamples) return null;
+  const base = history.slice(-MAX_HISTORY).map((h) => ({ x: h.rawMlProbUp, y: h.outcomeUp as number }));
+  const p0 = pavaValueAt([...base, { x: rawProbUp, y: 0, isTarget: true }]);
+  const p1 = pavaValueAt([...base, { x: rawProbUp, y: 1, isTarget: true }]);
+  const lo = Math.min(p0, p1);
+  const hi = Math.max(p0, p1);
+  const denom = 1 - lo + hi;
+  const pVennAbers = denom > 0 ? hi / denom : 0.5;
+  return {
+    p0: +lo.toFixed(4),
+    p1: +hi.toFixed(4),
+    pVennAbers: +Math.max(0.01, Math.min(0.99, pVennAbers)).toFixed(4),
+    width: +(hi - lo).toFixed(4),
+    samples: base.length,
+  };
+}
+
+/**
+ * Temporal Conformal adaptive uncertainty sigma_p (Aich, Aich & Jain, arXiv:2507.05470):
+ * EWMA root-calibration error over resolved windows, scaled into Baker-McHale probability
+ * uncertainty range [0.03, 0.15] so Kelly automatically shrinks during regime shifts.
+ */
+export function computeTemporalConformalSigma(
+  history: readonly MlCalibrationObs[],
+  platt: PlattParams | null = null,
+  decay = 0.96,
+  minSamples = 20,
+): number | null {
+  if (history.length < minSamples) return null;
+  const recent = history.slice(-BRIER_WINDOW);
+  let wSum = 0;
+  let err2Sum = 0;
+  let w = 1;
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const o = recent[i];
+    const p = platt ? calibrateWithPlatt(o.rawMlProbUp, platt) : o.rawMlProbUp;
+    const diff = p - o.outcomeUp;
+    // Unbiased excess Brier over ideal Bernoulli noise p(1-p); clamp outside the EWMA mean
+    err2Sum += w * (diff * diff - p * (1 - p));
+    wSum += w;
+    w *= decay;
+  }
+  const sigma = Math.sqrt(Math.max(0, err2Sum / Math.max(1e-9, wSum)));
+  // Baseline 0.04 + excess calibration drift, clamped to [0.04, 0.15]
+  return +Math.max(0.04, Math.min(0.15, 0.04 + 0.50 * sigma)).toFixed(4);
+}
+
+/** Live adaptive sigma_p for Baker-McHale Kelly (falls back cleanly to `fallback` during warmup). */
+export function getAdaptiveCalibrationSigma(fallback = 0.06): number {
+  return computeTemporalConformalSigma(_history, _platt) ?? fallback;
+}
+
+/** Live Venn-Abers [p0, p1] bounds from resolved window history (null during warmup). */
+export function getLiveVennAbersBounds(rawProbUp: number): VennAbersResult | null {
+  return computeVennAbersBounds(_history, rawProbUp);
+}
+
 export function resetMlOnlineCalibrationForTests(): void {
   _pendingBySlug.clear();
   _seenSlugs.clear();

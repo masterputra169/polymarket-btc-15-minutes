@@ -2437,6 +2437,15 @@ export async function pollOnce() {
           baseMlProbUp: mlResult.available ? (mlResult.baseMlProbUp ?? null) : null,
           hybridDeltaProb: mlResult.available ? (mlResult.hybridDeltaProb ?? null) : null,
           realizedVolPct: realizedVol?.realizedVolPct ?? null,
+          sideBook: (() => {
+            const sb = limMlSide === 'UP' ? orderbookUp : orderbookDown;
+            return sb ? {
+              bestBid: sb.bestBid ?? null,
+              bestAsk: sb.bestAsk ?? null,
+              bidSize: sb.bidSize ?? null,
+              askSize: sb.askSize ?? null,
+            } : null;
+          })(),
         });
 
         if (!limFilterResult.pass) {

@@ -33,6 +33,7 @@ function dispatchEntryTradeAlert(
     });
 }
 import { checkMetaLabelerAdvisory, computeJevAlignedSignal } from '../ml/metaLabeler.ts';
+import { getAdaptiveCalibrationSigma, getLiveVennAbersBounds } from '../ml/onlineCalibration.ts';
 import { escapeHtml, formatEntryBtcLine, entryAnomalyAlert, tradeEntryAlert } from '../monitoring/alertTemplates.ts';
 import { maxBetForRiskOfRuin, gammaSizingDampener } from '../../../src/indicators/quantMath.ts';
 import {
@@ -931,6 +932,12 @@ export async function executeDirectionalTrade({
     baseMlProbUp: mlResult?.baseMlProbUp ?? null,
     jevConflict: jevConflictForFilter,
     realizedVolPct,
+    sideBook: sideBook ? {
+      bestBid: sideBook.bestBid ?? null,
+      bestAsk: sideBook.bestAsk ?? null,
+      bidSize: sideBook.bidSize ?? null,
+      askSize: sideBook.askSize ?? null,
+    } : null,
   });
   // Market tape decision trail: every reason, including the ones after the first.
   noteTapeFilters(filterResult.pass, filterResult.reasons);
@@ -1104,6 +1111,31 @@ export async function executeDirectionalTrade({
     return false;
   }
 
+  // Inductive Venn-Abers conservative lower-bound edge guard (Vovk et al., NeurIPS 2015; opt-in):
+  // Once >=20 live calibrated samples exist, require conservative lower-bound P(win) >= market price.
+  if (
+    process.env.VENN_ABERS_EDGE_GUARD === 'true' &&
+    mlResult?.available &&
+    typeof mlResult.mlProbUp === 'number' &&
+    Number.isFinite(mlResult.mlProbUp)
+  ) {
+    const va = getLiveVennAbersBounds(mlResult.mlProbUp);
+    if (va) {
+      const lowerWinProb = betSide === 'UP' ? va.p0 : (1 - va.p1);
+      const minConsEdge = Number(process.env.VENN_ABERS_MIN_EDGE ?? 0);
+      const consEdge = lowerWinProb - betMarketPrice;
+      if (consEdge < minConsEdge) {
+        log.info(
+          `[VennAbers] Blocked ${betSide} @ ${(betMarketPrice * 100).toFixed(1)}c: ` +
+          `lowerP=${(lowerWinProb * 100).toFixed(1)}% (width=${(va.width * 100).toFixed(1)}pp, n=${va.samples}) < ` +
+          `min ${(betMarketPrice * 100 + minConsEdge * 100).toFixed(1)}%`,
+        );
+        noteTapeStage('pre', ['venn_abers_edge']);
+        return false;
+      }
+    }
+  }
+
   const tokenId = betSide === 'UP' ? poly.tokens.upTokenId : poly.tokens.downTokenId;
   let shares: number;
   if (fixedShares > 0) {
@@ -1168,11 +1200,13 @@ export async function executeDirectionalTrade({
     }
 
     // Baker & McHale (2013) parameter-uncertainty Kelly shrinkage: mu^2 / (mu^2 + sigma_p^2)
+    // Uses Temporal Conformal adaptive sigma_p (Aich et al., arXiv:2507.05470) when >=12 live samples exist.
     if (process.env.BAKER_MCHALE_SIZING === 'true' && edge?.bestEdge != null) {
-      const bmFactor = Math.max(0.45, bakerMcHaleShrink(edge.bestEdge, 0.06));
+      const adaptiveSigma = getAdaptiveCalibrationSigma(0.06);
+      const bmFactor = Math.max(0.45, bakerMcHaleShrink(edge.bestEdge, adaptiveSigma));
       if (bmFactor < 0.99) {
         const bmScaled = Math.round(effectiveBetAmount * bmFactor * 100) / 100;
-        log.info(`[QuantMath] Baker-McHale shrink: $${effectiveBetAmount.toFixed(2)} × ${bmFactor.toFixed(2)} = $${bmScaled.toFixed(2)} (edge ${(edge.bestEdge * 100).toFixed(1)}%)`);
+        log.info(`[QuantMath] Baker-McHale shrink: $${effectiveBetAmount.toFixed(2)} × ${bmFactor.toFixed(2)} = $${bmScaled.toFixed(2)} (edge ${(edge.bestEdge * 100).toFixed(1)}%, σp=${(adaptiveSigma * 100).toFixed(1)}pp)`);
         effectiveBetAmount = Math.max(0.50, bmScaled);
       }
     }

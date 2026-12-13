@@ -33,6 +33,7 @@ import { createLogger } from '../logger.ts';
 import { envInt } from '../utils/env.ts';
 import { checkExtremeSentiment } from '../engines/sentimentSignal.ts';
 import { evaluateIntradayTimingGate } from './intradayTimingGate.ts';
+import { evaluateStoikovQueueGate } from '../engines/makerFillGate.ts';
 import { checkMacroEvent } from '../monitoring/macroCalendar.ts';
 import { checkLLMRegimeAdvisory } from '../ai/regimeClassifier.ts';
 import { checkJevAdvisory } from '../ai/jevAdvisor.ts';
@@ -338,6 +339,7 @@ export function applyTradeFilters({
   baseMlProbUp = null,       // pre-hybrid base ML P(UP) in [0, 1] for hybrid-flip consensus guard
   jevConflict = null,        // JEV v5 direction conflicts with signalSide (boolean)
   realizedVolPct = null,     // 15-min fractional realized volatility (volatility.ts) for Gate 22
+  sideBook = null,           // Bet side L1 book { bestBid, bestAsk, bidSize, askSize } for Gate 23
 }: Record<string, any>) {
   const reasons = [];
 
@@ -1048,6 +1050,19 @@ export function applyTradeFilters({
   const timingReasons = evaluateIntradayTimingGate({ marketSlug, realizedVolPct });
   if (timingReasons.length > 0) {
     reasons.push(...timingReasons);
+  }
+
+  // 23. Stoikov (2018) Micro-Price & Moallemi-Yuan (2017) L1 Queue-Position Guard (opt-in via env)
+  if ((process.env.STOIKOV_QUEUE_GATE ?? '').trim().toLowerCase() === 'true' && sideBook) {
+    const sq = evaluateStoikovQueueGate({
+      bestBid: sideBook.bestBid,
+      bestAsk: sideBook.bestAsk,
+      bidSize: sideBook.bidSize,
+      askSize: sideBook.askSize,
+    });
+    if (!sq.ok && sq.reason) {
+      reasons.push(sq.reason);
+    }
   }
 
   const sessionQuality = SESSION_QUALITY[session] ?? 0.70;
