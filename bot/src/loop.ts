@@ -2436,6 +2436,7 @@ export async function pollOnce() {
           oracleDistPct: crossFeed?.oracleDistPct ?? null,
           baseMlProbUp: mlResult.available ? (mlResult.baseMlProbUp ?? null) : null,
           hybridDeltaProb: mlResult.available ? (mlResult.hybridDeltaProb ?? null) : null,
+          realizedVolPct: realizedVol?.realizedVolPct ?? null,
         });
 
         if (!limFilterResult.pass) {
@@ -3081,6 +3082,7 @@ export async function pollOnce() {
           smartFlowSignal,
           mcResult,
           pathEfficiency, peakUpGapRatio, peakDownGapRatio,
+          realizedVolPct: realizedVol?.realizedVolPct ?? null,
           leadLagImpulse, crossFeed,
           twapPhysicsZ: phys?.z ?? sig?.v4Signals?.twapPhysicsZ ?? null,
         }, {

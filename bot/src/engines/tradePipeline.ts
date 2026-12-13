@@ -788,6 +788,7 @@ export async function executeDirectionalTrade({
   pathEfficiency = null,
   peakUpGapRatio = null,
   peakDownGapRatio = null,
+  realizedVolPct = null,
   leadLagImpulse = null,
   crossFeed = null,
   twapPhysicsZ = null,
@@ -929,6 +930,7 @@ export async function executeDirectionalTrade({
     hybridDeltaProb: mlResult?.hybridDeltaProb ?? null,
     baseMlProbUp: mlResult?.baseMlProbUp ?? null,
     jevConflict: jevConflictForFilter,
+    realizedVolPct,
   });
   // Market tape decision trail: every reason, including the ones after the first.
   noteTapeFilters(filterResult.pass, filterResult.reasons);

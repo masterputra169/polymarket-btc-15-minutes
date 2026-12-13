@@ -32,6 +32,7 @@ import { isExactPtbSource } from '../engines/ptbSources.ts';
 import { createLogger } from '../logger.ts';
 import { envInt } from '../utils/env.ts';
 import { checkExtremeSentiment } from '../engines/sentimentSignal.ts';
+import { evaluateIntradayTimingGate } from './intradayTimingGate.ts';
 import { checkMacroEvent } from '../monitoring/macroCalendar.ts';
 import { checkLLMRegimeAdvisory } from '../ai/regimeClassifier.ts';
 import { checkJevAdvisory } from '../ai/jevAdvisor.ts';
@@ -336,6 +337,7 @@ export function applyTradeFilters({
   hybridDeltaProb = null,    // hybrid residual probability delta (probUp - baseMlProbUp)
   baseMlProbUp = null,       // pre-hybrid base ML P(UP) in [0, 1] for hybrid-flip consensus guard
   jevConflict = null,        // JEV v5 direction conflicts with signalSide (boolean)
+  realizedVolPct = null,     // 15-min fractional realized volatility (volatility.ts) for Gate 22
 }: Record<string, any>) {
   const reasons = [];
 
@@ -1040,6 +1042,12 @@ export function applyTradeFilters({
     if (!mlBypass && Math.abs(twapPhysicsZ) < T.minTwapZ) {
       reasons.push(`TWAP lead too weak: |z|=${Math.abs(twapPhysicsZ).toFixed(2)} < ${T.minTwapZ.toFixed(2)}`);
     }
+  }
+
+  // 22. Intraday periodicity, funding blackout & mid-volatility regime gate (opt-in via env)
+  const timingReasons = evaluateIntradayTimingGate({ marketSlug, realizedVolPct });
+  if (timingReasons.length > 0) {
+    reasons.push(...timingReasons);
   }
 
   const sessionQuality = SESSION_QUALITY[session] ?? 0.70;

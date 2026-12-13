@@ -6,6 +6,21 @@
 
 ---
 
+## 2026-12-13 — Gate 22 Intraday Periodicity, Funding Blackout & Mid-Volatility Timing Sniper (`polybtc15-bot` + SOL Funding Guard)
+
+- **Empirical Research Basis (`6,914` Exact-PTB Real L2 BTC Markets + `73,090` ETH/SOL OOS):**
+  - Validated zero-leakage `SELECT 60% → untouched VALIDATE 40%` on `tape_v4_panel.csv` against published intraday periodicity papers (*Kim & Hansen `arXiv:2607.09426`*, *Petukhina et al. Eur. J. Finance / `arXiv:2009.04200`*, *Hansen et al. `arXiv:2109.12142`*, *He et al. 2022*, *Ackerer et al. Math. Finance 2024*):
+    - **Golden Hours (`00–04` & `12–20 UTC` = `07:00–11:00` & `19:00–03:00 WIB`) + Skip `:00`:** `+5.0%` SEL / `+5.1%` VAL ROI (`PF 1.13`, `Sh +5.28 / +5.23`, zero OOS decay across `1,936` real L2 trades).
+    - **Golden Hours + Mid-Vol (`rvNorm ∈ [0.0015, 0.0035]` fitted strictly on `SELECT`):** **`+9.0%` SEL → `+10.0%` VAL ROI**, **`PF 1.24 → 1.28`**, **`Sharpe +9.60 / +9.44`**.
+    - **Dead Zone (`04–08 UTC` = `11:00–15:00 WIB`):** `-1.9%` SEL / `-6.5%` VAL (both red).
+    - **8h Perpetual Funding Windows (`00/08/16 UTC ±30m`):** `-4.7%` BTC L2 VAL & SOL WR drop to `66.0%`.
+- **Implementation ([intradayTimingGate.ts](bot/src/safety/intradayTimingGate.ts), [tradeFilters.ts](bot/src/safety/tradeFilters.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts), [loop.ts](bot/src/loop.ts), [intradayTimingGate.test.ts](bot/src/safety/__tests__/intradayTimingGate.test.ts)):**
+  - Added env-gated Gate 22 (`ALLOWED_HOURS_UTC`, `BLOCKED_HOURS_UTC`, `SKIP_TOP_OF_HOUR`, `FUNDING_BLACKOUT_ENABLED`, `MID_VOL_NORM_MIN`, `MID_VOL_NORM_MAX`) comparing `realizedVolPct / 0.5` (identical to `featureExtract.ts:272`) and deriving exact 15m slot timestamps from `marketSlug`. All rules default OFF for zero test regression.
+- **Asset-Scoped VPS Activation (`polyvps`, preserving `GEMINI.md` multi-asset isolation):**
+  - **BTC (`bot/.env`):** Paket 2 Sniper — `ALLOWED_HOURS_UTC=0,1,2,3,12,13,14,15,16,17,18,19`, `SKIP_TOP_OF_HOUR=true`, `FUNDING_BLACKOUT_ENABLED=true`, `MID_VOL_NORM_MIN=0.0015`, `MID_VOL_NORM_MAX=0.0035`.
+  - **ETH (`bot/.env.eth`):** Explicitly overrides BTC Sniper timing (`ALLOWED_HOURS_UTC=`, `SKIP_TOP_OF_HOUR=false`, `FUNDING_BLACKOUT_ENABLED=false`, `MID_VOL_NORM_MIN=0`, `MID_VOL_NORM_MAX=0`) to preserve ETH's OOS-validated All-Sessions tape collection.
+  - **SOL (`bot/.env.sol`):** Overrides BTC hour/vol locks (`ALLOWED_HOURS_UTC=`, `SKIP_TOP_OF_HOUR=false`, `MID_VOL_NORM_MIN=0`, `MID_VOL_NORM_MAX=0`) while enabling SOL's validated `FUNDING_BLACKOUT_ENABLED=true`.
+
 ## 2026-12-13 — Research-Backed Quant Architecture Upgrade (Tahap A): Maker-First, HFT Flow Toxicity Cancel, Dalen Logit-TWAP Late Blend & Cross-Asset Correlation Guard
 
 - **Empirical Foundation (`6,914` Exact-PTB L2 Markets / `30,098` Untouched `VALIDATE` Snapshots + 8 Peer-Reviewed/arXiv Papers):**
