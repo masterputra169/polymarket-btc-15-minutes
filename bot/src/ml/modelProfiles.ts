@@ -766,3 +766,4 @@ export const getEffectiveKellyProbShrink = defaultManager.getKellyProbShrink;
 export const getEffectiveMaxBetAmountUsd = defaultManager.getMaxBetAmountUsd;
 export const getEffectiveOrderRouterConfig = defaultManager.getOrderRouterConfig;
 export const getEffectiveLimitOrderConfig = defaultManager.getLimitOrderConfig;
+export const getActiveModelProfile = defaultManager.getActiveProfile;

@@ -64,7 +64,8 @@ import { pollOnce, scheduleImmediatePoll, pauseBot, resumeBot, registerPositionC
 import { startStatusServer, stopStatusServer, registerBotControl, registerPositionManager, registerTraderDiscovery, registerUsdcSync, registerModelControl } from './src/statusServer.ts';
 import { hasPendingOrder } from './src/trading/fillTracker.ts';
 import { isLimitOrderActive } from './src/engines/limitOrderManager.ts';
-import { initModelProfiles, listStoredModels, switchActiveModel, saveModelProfile, resetModelProfile } from './src/ml/modelProfiles.ts';
+import { initModelProfiles, listStoredModels, switchActiveModel, saveModelProfile, resetModelProfile, getActiveModelProfile } from './src/ml/modelProfiles.ts';
+import { maybeAutoArchiveOnStrategyChange } from './src/trading/strategyEpoch.ts';
 import { initRuntimeIntegrations, recordRuntimeEvent, shutdownRuntimeIntegrations } from './src/services/runtimeIntegrations.ts';
 import { flush as flushPtbHealth } from './src/monitoring/ptbHealth.ts';
 import { startLivenessWatch, stopLivenessWatch } from './src/monitoring/processLiveness.ts';
@@ -246,6 +247,17 @@ async function main() {
   }
   initModelProfiles(mlOk ? getModelId() : null);
 
+  // 2b. Auto-archive previous strategy & reset paper bankroll to starting bankroll ($100)
+  // whenever strategy-defining config/env/profile/model changed (opt-in via AUTO_ARCHIVE_ON_CONFIG_CHANGE=true).
+  const startupEpoch = maybeAutoArchiveOnStrategyChange({
+    trigger: 'startup',
+    modelId: mlOk ? getModelId() : null,
+    profile: getActiveModelProfile(),
+  });
+  if (startupEpoch.archived) {
+    log.info(`Startup auto-archive complete: ${startupEpoch.archiveId} → fresh bankroll $${startupEpoch.newBankroll?.toFixed(2)}`);
+  }
+
   // 3. Load feedback history + signal performance
   loadFeedbackFromDisk();
   loadSignalPerfFromDisk();
@@ -365,18 +377,53 @@ async function main() {
     simulate: simulateTrader,
   });
   registerUsdcSync(getUsdcBalance);
+  const reloadFreshSessionAfterArchive = () => {
+    loadFeedbackFromDisk();
+    loadSignalPerfFromDisk();
+    loadState();
+  };
+  const checkLiveStrategyRollover = (trigger: string) => maybeAutoArchiveOnStrategyChange({
+    trigger,
+    modelId: getModelId(),
+    profile: getActiveModelProfile(),
+    hasOpenPosition: Boolean(getCurrentPosition()),
+    hasActiveLimitOrder: isLimitOrderActive(),
+    onArchived: reloadFreshSessionAfterArchive,
+  });
+
   registerModelControl({
     list: () => listStoredModels(),
-    switchModel: (targetModelId: string) => switchActiveModel(targetModelId, {
-      reloadModel: reloadMLModelFromDisk,
-      hasPendingOrder,
-      isLimitOrderActive,
-      getOpenPosition: getCurrentPosition,
-      runExclusive: runWithModelSwitchLock,
-      resetPostSwitch: resetAfterModelSwitch,
-    }),
-    saveProfile: (modelId: string, profile: unknown) => saveModelProfile(modelId, profile),
-    resetProfile: (modelId: string) => resetModelProfile(modelId),
+    switchModel: async (targetModelId: string) => {
+      const res = await switchActiveModel(targetModelId, {
+        reloadModel: reloadMLModelFromDisk,
+        hasPendingOrder,
+        isLimitOrderActive,
+        getOpenPosition: getCurrentPosition,
+        runExclusive: runWithModelSwitchLock,
+        resetPostSwitch: resetAfterModelSwitch,
+      });
+      if (res?.ok) {
+        const autoArchive = checkLiveStrategyRollover('switchMlModel');
+        return { ...res, autoArchive };
+      }
+      return res;
+    },
+    saveProfile: (modelId: string, profile: unknown) => {
+      const res = saveModelProfile(modelId, profile) as Record<string, unknown>;
+      if (res?.ok) {
+        const autoArchive = checkLiveStrategyRollover('saveModelProfile');
+        return { ...res, autoArchive };
+      }
+      return res;
+    },
+    resetProfile: (modelId: string) => {
+      const res = resetModelProfile(modelId) as Record<string, unknown>;
+      if (res?.ok) {
+        const autoArchive = checkLiveStrategyRollover('resetModelProfile');
+        return { ...res, autoArchive };
+      }
+      return res;
+    },
   });
 
   // 5c. Start status broadcast server (dashboard integration)

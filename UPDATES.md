@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-13 — Automatic Strategy-Epoch Archive & Bankroll Reset (`\$100`) on Config / Setting / Model Change
+
+- **Feature ([strategyEpoch.ts](bot/src/trading/strategyEpoch.ts), [modelProfiles.ts](bot/src/ml/modelProfiles.ts), [bot/index.ts](bot/index.ts), [strategyEpoch.test.ts](bot/src/trading/__tests__/strategyEpoch.test.ts)):**
+  - Tracks a deterministic SHA-256 fingerprint (`strategy_fingerprint.json`) of all strategy-defining settings (active `modelId`, active per-model profile overrides, and strategy/filter/sizing env flags — explicitly ignoring non-strategy operational vars like ports, tokens, or log level).
+  - Whenever a strategy, setting, or config changes (at startup OR live via `saveModelProfile`, `resetModelProfile`, or `switchMlModel`) while `AUTO_ARCHIVE_ON_CONFIG_CHANGE=true` and `DRY_RUN=true`:
+    1. Automatically archives the previous strategy's `trade_journal.jsonl`, `state.json`, `state_audit.jsonl`, `feedback.json`, and `signal_perf.json` into an immutable `archive_YYYYMMDD_HHMMSS_cfg_<hash>` directory via existing `archiveSessionData()` with exact changed keys recorded in `archive_meta.json` — immediately inspectable in the dashboard's **Journal & Analytics → Dataset Switcher**.
+    2. Resets active paper bankroll cleanly back to `AUTO_ARCHIVE_RESET_BANKROLL` (`\$100` default / `BOT_CONFIG.bankroll`) with `0` trades and reloads in-memory tracker state so WR, PF, equity curve, and Monte Carlo measure the new strategy cleanly.
+  - **Safety Guards:** Strictly disabled in LIVE trading (`dryRun === false`), defers automatically if an open position or active limit order exists (`open_position`), and avoids creating empty `0`-trade spam archives when bankroll hasn't moved.
+- **VPS Activation (`polyvps`, `polybtc15-bot` + `polyeth15-bot` + `polysol15-bot`):**
+  - Enabled `AUTO_ARCHIVE_ON_CONFIG_CHANGE=true` in `/opt/polybtc15/bot/.env`, archived pre-upgrade runs into viewable `archive_*` folders, and started clean `\$100.00` epochs for the new quant stack (`Gate 22 + Gate 23 + Venn-Abers + BOCPD`).
+
 ## 2026-12-13 — Quant Tier-2 Microstructure, Calibration & Regime Upgrade: Gate 23 (Stoikov Micro-Price + L1 Queue Guard), Inductive Venn-Abers, Temporal Conformal $\sigma_p$ & BOCPD
 
 - **Empirical Real-L2 Validation (`6,914` Exact-PTB BTC Markets, `SELECT 60% → untouched VALIDATE 40%`):**
