@@ -6,6 +6,12 @@
 
 ---
 
+## 2026-12-15 — Unlock `polybtc15-bot` to 24-Hour All-Sessions (Matching ETH)
+
+- **Change (`polyvps`, `/opt/polybtc15/bot/.env` — `polybtc15-bot` restarted only; ETH `3W–0L` & SOL `2W–0L` untouched):**
+  - Cleared time/session locks on BTC per operator request: `BLOCKED_SESSIONS=`, `ALLOWED_HOURS_UTC=`, `SKIP_TOP_OF_HOUR=false`, `FUNDING_BLACKOUT_ENABLED=false`, so `polybtc15-bot` now trades 24/7 while keeping microstructure & risk shields active (`STOIKOV_QUEUE_GATE=true`, `VENN_ABERS_EDGE_GUARD=true`, `BAKER_MCHALE_SIZING=true`, `LATE_TWAP_LOGIT_BLEND=true`, `ML >= 38%`, `Cap 65c`, `EARLY <= 58c & <= 12m`).
+  - Existing `\$100.00` BTC bankroll preserved (`empty_session` fingerprint refresh; no extra archive created).
+
 ## 2026-12-15 — BTC Efficiency-Gap Calibration (`ML >= 38%` & `65c` Hard Cap via Hot-Apply)
 
 - **Diagnosis (`polybtc15-bot` 75m Post-`MID_VOL_NORM_MAX=0` Audit + `122`-Trade Live Archive Counterfactual):**
