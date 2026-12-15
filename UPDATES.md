@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-15 — Slightly Loosen Gate 23 Stoikov/Queue Env Thresholds (`0.45 → 0.60`, `-0.001 → -0.002`) Without Resetting Bankrolls
+
+- **Diagnosis (5h Live Gate 23 Audit across BTC/ETH/SOL):**
+  - Default Gate 23 (`|imb1| <= 0.45`, `microSkew >= -0.001` ⇒ `imb1 ∈ [-0.20, +0.45]` on a `1c` spread) rejected `71.6%–76.3%` of all live polls across BTC (`76.3%`), ETH (`76.2%`), and SOL (`71.6%`).
+  - L2 validation on `tape_v4_panel.csv` (`6,914` markets) confirmed `0.60 / -0.002` increases pass rate by `~+40–50%` (`22.3% → 30.4%` VAL) while staying green on `VALIDATE` (`+1.9%`, `PF 1.05`) and still blocking extreme `>60%` walls and sharp adverse selling.
+- **Change ([tradeFilters.ts](bot/src/safety/tradeFilters.ts), [stoikovVennBocpd.test.ts](bot/src/engines/__tests__/stoikovVennBocpd.test.ts), `polyvps` `/opt/polybtc15/bot/.env`):**
+  - Wired `STOIKOV_MAX_ABS_IMB1` and `STOIKOV_MIN_MICRO_SKEW` env overrides into Gate 23 in `tradeFilters.ts` (preserving defaults `0.45` / `-0.001` when unset).
+  - Set `STOIKOV_MAX_ABS_IMB1=0.60` and `STOIKOV_MIN_MICRO_SKEW=-0.002` in `/opt/polybtc15/bot/.env` and synced `strategy_fingerprint.json` across `data`, `data-eth`, `data-sol` per operator instruction so all three live bankrolls (`BTC \$100.00`, `ETH \$105.77` `3W–0L`, `SOL \$103.84` `2W–0L`) were preserved with zero resets or archives.
+
 ## 2026-12-15 — BTC ML Confidence Floor Tuned `38% → 35%` (Hot-Apply)
 
 - **Change (`polybtc15-bot` `:3099` `saveModelProfile` — ETH `3W–0L` & SOL `2W–0L` untouched):**

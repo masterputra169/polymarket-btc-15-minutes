@@ -1054,11 +1054,15 @@ export function applyTradeFilters({
 
   // 23. Stoikov (2018) Micro-Price & Moallemi-Yuan (2017) L1 Queue-Position Guard (opt-in via env)
   if ((process.env.STOIKOV_QUEUE_GATE ?? '').trim().toLowerCase() === 'true' && sideBook) {
+    const rawImb = Number(process.env.STOIKOV_MAX_ABS_IMB1);
+    const rawSkew = Number(process.env.STOIKOV_MIN_MICRO_SKEW);
     const sq = evaluateStoikovQueueGate({
       bestBid: sideBook.bestBid,
       bestAsk: sideBook.bestAsk,
       bidSize: sideBook.bidSize,
       askSize: sideBook.askSize,
+      ...(Number.isFinite(rawImb) && rawImb > 0 ? { maxAbsImb1: rawImb } : {}),
+      ...(Number.isFinite(rawSkew) && rawSkew <= 0 ? { minMicroSkew: rawSkew } : {}),
     });
     if (!sq.ok && sq.reason) {
       reasons.push(sq.reason);

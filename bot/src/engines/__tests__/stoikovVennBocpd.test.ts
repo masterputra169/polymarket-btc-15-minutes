@@ -68,6 +68,18 @@ describe('Gate 23 — Stoikov Micro-Price & L1 Queue-Position Guard', () => {
     expect(evaluateStoikovQueueGate({ bestBid: null, bestAsk: 0.56, bidSize: 100, askSize: 100 }).ok).toBe(true);
     expect(evaluateStoikovQueueGate({ bestBid: 0.55, bestAsk: 0.56, bidSize: 0, askSize: 0 }).ok).toBe(true);
   });
+
+  test('supports slightly loosened maxAbsImb1=0.60 and minMicroSkew=-0.002 overrides', () => {
+    // imb1 = +0.55 (blocked at default 0.45, allowed at 0.60)
+    const wall55 = { bestBid: 0.55, bestAsk: 0.56, bidSize: 775, askSize: 225 };
+    expect(evaluateStoikovQueueGate(wall55).ok).toBe(false);
+    expect(evaluateStoikovQueueGate({ ...wall55, maxAbsImb1: 0.60, minMicroSkew: -0.002 }).ok).toBe(true);
+
+    // imb1 = -0.30 -> microSkew = -0.0015 on 1c spread (blocked at -0.001, allowed at -0.002)
+    const mildAsk = { bestBid: 0.55, bestAsk: 0.56, bidSize: 350, askSize: 650 };
+    expect(evaluateStoikovQueueGate(mildAsk).ok).toBe(false);
+    expect(evaluateStoikovQueueGate({ ...mildAsk, maxAbsImb1: 0.60, minMicroSkew: -0.002 }).ok).toBe(true);
+  });
 });
 
 describe('Inductive Venn-Abers & Temporal Conformal Adaptive Sigma', () => {
