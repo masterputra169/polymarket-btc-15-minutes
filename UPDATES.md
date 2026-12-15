@@ -6,6 +6,11 @@
 
 ---
 
+## 2026-12-15 — BTC ML Confidence Floor Tuned `38% → 35%` (Hot-Apply)
+
+- **Change (`polybtc15-bot` `:3099` `saveModelProfile` — ETH `3W–0L` & SOL `2W–0L` untouched):**
+  - Lowered locked BTC ML floor (`hardMlFloor`, `mlConfMin`, `mlConfRelaxed`, `lateMlMin`, `lateMlRelaxed`, `trendingMlWith`, `limitMlThreshold`, `limitOrder.minMlConfidence`, `fokFallbackMinMlConf`) on `20261207-p2-4c3518` from `0.38 → 0.35` (`trendingMlAgainst=0.42`, `choppyMlMin=0.42`) to match BTC's conservative `Hybrid Residual v4` confidence distribution (`p50=52%` vs ETH `64%`) and its `8W–1L` (`88.9%` WR, `+\$13.20`) archive sweet spot while still blocking all pre-upgrade `30%–34%` EARLY losses.
+
 ## 2026-12-15 — Unlock `polybtc15-bot` to 24-Hour All-Sessions (Matching ETH)
 
 - **Change (`polyvps`, `/opt/polybtc15/bot/.env` — `polybtc15-bot` restarted only; ETH `3W–0L` & SOL `2W–0L` untouched):**
