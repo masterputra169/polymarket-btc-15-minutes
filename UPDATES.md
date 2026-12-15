@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-15 — BTC Efficiency-Gap Calibration (`ML >= 38%` & `65c` Hard Cap via Hot-Apply)
+
+- **Diagnosis (`polybtc15-bot` 75m Post-`MID_VOL_NORM_MAX=0` Audit + `122`-Trade Live Archive Counterfactual):**
+  - While ETH (`3W–0L`, `+\$5.77`, `\$105.77`) and SOL (`1W–0L`, `+\$1.95`, `\$101.95`) hit `4W–0L` (`100%` WR), BTC saw `481` `ENTER` polls with `0` entries because BTC's calibrated ML (`10%–44%` when price `<= 62c`) collided with Polymarket's fast-repricing BTC orderbook (`73c–75c` once `ML >= 45%`).
+  - Archive counterfactual (`122` BTC trades): `px <= 62c & ML >= 45%` matched only `5` trades (`4%`, `4W–1L`, `+\$4.51`), whereas `px <= 62c & ML >= 35%` delivered `8W–1L` (`88.9%` WR, `+\$13.20`) and `px <= 68c & ML >= 45%` delivered `8W–1L` (`88.9%` WR, `+\$11.39`).
+- **Zero-Restart Hot-Apply (`polybtc15-bot` `:3099` `saveModelProfile` — ETH & SOL untouched):**
+  - Model `20261207-p2-4c3518`: lowered locked ML floor (`hardMlFloor`, `mlConfMin`, `mlConfRelaxed`, `lateMlMin`, `lateMlRelaxed`, `trendingMlWith`, `limitMlThreshold`, `limitOrder.minMlConfidence`, `fokFallbackMinMlConf`) from `0.45 → 0.38` (still blocking all pre-upgrade `30%–34%` EARLY losses), raised `softEntryCap` / `baseHardCap` / `trendingHardCap` / `trendingMaxPrice` from `0.62 → 0.65` (`midPhaseMaxPrice=0.63`, `ultraMlCap=0.68`, `limitOrder.maxEntryPrice=0.62`), while keeping `earlyPhaseMaxPrice=0.58`, `dryRunMaxTimeLeft=12`, `trendingMaxTimeLeft=12`, `earlyMaxRuleMlGap=0.20`, Gate 22 Golden Hours, and Gate 23 Stoikov/Queue intact.
+  - Preserved `\$100.00` session without creating an empty archive (`StrategyEpoch` updated fingerprint cleanly).
+
 ## 2026-12-15 — Disable BTC `MID_VOL_NORM_MAX` Upper Volatility Cap (`polybtc15-bot` Only)
 
 - **Diagnosis (36h Fresh `\$100` Epoch Audit):**
