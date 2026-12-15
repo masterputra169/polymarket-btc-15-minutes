@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-15 — Disable BTC `MID_VOL_NORM_MAX` Upper Volatility Cap (`polybtc15-bot` Only)
+
+- **Diagnosis (36h Fresh `\$100` Epoch Audit):**
+  - While `polyeth15-bot` (`2W–0L`, `+\$3.78`, `\$103.78`) and `polysol15-bot` (`1W–0L`, `+\$1.95`, `\$101.95`) delivered `3W–0L` (`100%` WR), `polybtc15-bot` took `0` trades across 3 Golden Hours sessions because live BTC volatility rose to ~`2×` normal (`\$47.8k → \$45.4k`, median `rvNorm = 0.00565` vs `tape_v4_panel.csv` median `0.00312`), causing `MID_VOL_NORM_MAX=0.0035` to fire `5,708` times (`#1` blocker).
+- **Change (`polyvps`, `/opt/polybtc15/bot/.env` — `polybtc15-bot` restarted only; ETH & SOL untouched):**
+  - Set `MID_VOL_NORM_MAX=0` (keeping `MID_VOL_NORM_MIN=0.0015`, Golden Hours `07:00–11:00` & `19:00–03:00 WIB`, `SKIP_TOP_OF_HOUR=true`, `FUNDING_BLACKOUT_ENABLED=true`, and Gate 23 `STOIKOV_QUEUE_GATE=true` — validated at `+13.5%` SEL / `+8.1%` untouched VAL, `PF 1.22`, `Sh +8.40` without the `0.0035` upper cap).
+  - Kept the existing `\$100.00` bankroll/session intact (`strategyEpoch` updated fingerprint to `308d3b05` via `empty_session` without creating a junk archive).
+
+## 2026-12-13 — PostgreSQL Snapshot Throttling (`bot_state_snapshots` / `bot_signal_perf_snapshots`) & VPS Storage Reclaim
+
+- **State & Signal-Perf Mirror Throttling ([runtimeIntegrations.ts](bot/src/services/runtimeIntegrations.ts)):** Added per-source `60s` throttling (`POSTGRES_STATE_SNAPSHOT_INTERVAL_MS` / `POSTGRES_SIGNAL_PERF_INTERVAL_MS`, default `60_000 ms`) with immediate bypass on structural state changes (`bankroll`, `peakBankroll`, `totalTrades`, `wins`, `losses`, `consecutiveLosses`, `trades.length`, `currentPosition`, `activeLimitOrder`) so idle `saveState()` ticks no longer write `~170k` redundant `8 KB` JSONB rows/day (`~1.35 GB/day`) into `bot_state_snapshots` TOAST while `v_latest_bot_state` and `bot_trade_events` stay immediately up to date on every trade/position transition.
+- **Maintenance Retention & VPS DB Reclaim ([daily-maintenance.sh](scripts/daily-maintenance.sh), `polyvps` Postgres `polymarket`):** Shortened snapshot retention from `7 days` to `2 days`, purged stale `bot_state_snapshots` / `bot_signal_perf_snapshots` rows, and ran `VACUUM FULL ANALYZE` + `CHECKPOINT` on `polyvps` to reclaim `~10 GB` of TOAST space back to Linux.
+- **Tests ([runtimeIntegrations.mirrorUpsert.test.ts](bot/src/services/__tests__/runtimeIntegrations.mirrorUpsert.test.ts)):** Added unit coverage for `stateSnapshotSignature()` and `shouldWriteThrottledSnapshot()` (throttle window, structural-change bypass, and `0 ms` opt-out).
+
 ## 2026-12-13 — `poly15-study` Dynamic Historical Strategy Archives Viewer (`BTC | ETH | SOL`)
 
 - **Static Builder Upgrade ([build-study-site.mjs](scripts/build-study-site.mjs), [studySiteBuilder.test.ts](bot/src/__tests__/studySiteBuilder.test.ts)):**
