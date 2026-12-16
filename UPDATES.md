@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-16 — BTC `minEntryEdge` Calibrated `8% → 6%` for `Hybrid Residual v4` (Hot-Apply)
+
+- **Diagnosis (`polybtc15-bot` 15h Live Audit):**
+  - While ETH (`4W–0L`, `+\$7.87`, `\$107.87`) and SOL (`2W–0L`, `+\$3.84`, `\$103.84`) reached `6W–0L` (`100%` WR), BTC remained at `0` trades because `Hybrid Residual v4` strips overconfidence from base ML, producing honest calibrated edges of `6.0%–7.8%` (vs ETH's uncalibrated `14.8%–15.4%`) that repeatedly tripped `FILTER_MIN_ENTRY_EDGE=0.08` (`1,874` blocks).
+- **Zero-Restart Hot-Apply (`polybtc15-bot` `:3099` `saveModelProfile` — ETH & SOL untouched):**
+  - Set `filters.minEntryEdge=0.06` (`6%`, still `~5×` BTC's `~1.2%` taker fee) on `20261207-p2-4c3518`. Preserved `\$100.00` BTC bankroll (`empty_session` fingerprint refresh; zero archives added).
+
 ## 2026-12-15 — Slightly Loosen Gate 23 Stoikov/Queue Env Thresholds (`0.45 → 0.60`, `-0.001 → -0.002`) Without Resetting Bankrolls
 
 - **Diagnosis (5h Live Gate 23 Audit across BTC/ETH/SOL):**
