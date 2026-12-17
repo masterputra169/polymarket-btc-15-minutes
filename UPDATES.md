@@ -6,6 +6,12 @@
 
 ---
 
+## 2026-12-17 — Unlock `polysol15-bot` to 24-Hour All-Sessions Without Bankroll Reset
+
+- **Change (`polyvps`, `/opt/polybtc15/bot/.env.sol` — `polysol15-bot` restarted only; BTC & ETH untouched):**
+  - Set `FUNDING_BLACKOUT_ENABLED=false` so all three bots (`BTC`, `ETH`, `SOL`) now run 24/7 without daily time/session/funding blackouts.
+  - Re-seeded `data-sol/strategy_fingerprint.json` prior to restart per operator instruction so SOL's `\$103.84` (`2W–0L`) active session remained intact with zero reset or archive.
+
 ## 2026-12-17 — Fix BTC Double-Shrinkage Anomaly (`kellyProbShrink: 0.60 → 0.85` Hot-Apply) & Drawer Hint Fix
 
 - **Root Cause (`polybtc15-bot` Forensic Audit):**
