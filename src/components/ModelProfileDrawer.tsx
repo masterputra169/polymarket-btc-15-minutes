@@ -99,7 +99,7 @@ const FILTER_FIELDS: readonly FieldSpec[] = [
 ];
 
 const SIZING_FIELDS: readonly FieldSpec[] = [
-  { key: 'kellyProbShrink', label: 'Kelly Prob Shrink', step: '0.05', min: 0.00, max: 1.00, hint: '0=full model prob, 1=shrink to market' },
+  { key: 'kellyProbShrink', label: 'Kelly Prob Shrink', step: '0.05', min: 0.00, max: 1.00, hint: '1=full model prob, 0=shrink to market' },
   { key: 'maxBetAmountUsd', label: 'Max Bet (USD)', step: '0.50', min: 1.00, max: 100.00, hint: 'Per-trade USD cap' },
 ];
 

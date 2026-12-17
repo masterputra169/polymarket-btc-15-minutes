@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-17 — Fix BTC Double-Shrinkage Anomaly (`kellyProbShrink: 0.60 → 0.85` Hot-Apply) & Drawer Hint Fix
+
+- **Root Cause (`polybtc15-bot` Forensic Audit):**
+  - BTC signals that passed all 23 filters + stability (`180/180`) + MC/MetaLabeler/SmartFlow were rejected **`154×`** at the finish line by `Bet sizing rejected: Adjusted Kelly 0.46%–0.48% < min 0.5%` (vs `0×` on ETH `6W–0L` `\$111.70` and SOL `2W–0L` `\$103.84`).
+  - Cause: `Hybrid Residual v4` (BTC-only) already strips overconfidence (`~14% → 6.5%` honest edge), and `sizing.kellyProbShrink=0.60` in `asymmetricBet.ts` (`p = market + shrink * (model - market)`) shaved another `40%` off (`6.5% → 3.9%`), pushing `Adjusted Kelly` just under the `0.5%` floor even with `FIXED_SHARE_SIZE=5`.
+- **Changes (`polybtc15-bot` `:3099` `saveModelProfile`, [ModelProfileDrawer.tsx](src/components/ModelProfileDrawer.tsx)):**
+  - Hot-applied `sizing.kellyProbShrink: 0.60 → 0.85` on BTC model `20261207-p2-4c3518` (zero restart, `\$100.00` preserved, ETH `6W–0L` & SOL `2W–0L` untouched).
+  - Fixed inverted UI tooltip hint in `ModelProfileDrawer.tsx` (`1=full model prob, 0=shrink to market`, matching `asymmetricBet.ts:177`).
+
 ## 2026-12-16 — BTC `minEntryEdge` Calibrated `8% → 6%` for `Hybrid Residual v4` (Hot-Apply)
 
 - **Diagnosis (`polybtc15-bot` 15h Live Audit):**
