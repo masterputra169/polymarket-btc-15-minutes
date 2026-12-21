@@ -185,4 +185,19 @@ describe('Strategy Epoch Auto-Archiver', () => {
     expect(res.archived).toBe(false);
     expect(res.reason).toBe('empty_session');
   });
+
+  test('ignores non-strategy profile metadata (updatedAt, label, notes) so restarts never reset bankroll', () => {
+    const s1 = buildStrategySnapshot({
+      modelId: 'm-1',
+      profile: { updatedAt: '2026-12-21T10:00:00.000Z', label: 'A', notes: 'n1', filters: { hardMlFloor: 0.35 } },
+      env: { D1_MODEL_ENABLED: 'true' },
+    });
+    const s2 = buildStrategySnapshot({
+      modelId: 'm-1',
+      profile: { updatedAt: '2026-12-21T15:17:14.000Z', label: 'B', notes: 'n2', filters: { hardMlFloor: 0.35 } },
+      env: { D1_MODEL_ENABLED: 'true' },
+    });
+    expect(hashStrategySnapshot(s1)).toBe(hashStrategySnapshot(s2));
+    expect(diffStrategySnapshots(s1, s2)).toEqual([]);
+  });
 });

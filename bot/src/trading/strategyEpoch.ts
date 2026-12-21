@@ -137,10 +137,13 @@ export function buildStrategySnapshot(opts: {
       envMap[k] = String(raw).trim();
     }
   }
-  const profileObj =
-    opts.profile && typeof opts.profile === 'object' && !Array.isArray(opts.profile)
-      ? (canonicalize(opts.profile) as Record<string, unknown>)
-      : null;
+  let profileObj: Record<string, unknown> | null = null;
+  if (opts.profile && typeof opts.profile === 'object' && !Array.isArray(opts.profile)) {
+    // Strip non-strategy metadata (`updatedAt`, `label`, `notes`) so every restart
+    // calling `initModelProfiles()` never triggers a false auto-archive / bankroll reset.
+    const { updatedAt: _u, label: _l, notes: _n, ...strategyFields } = opts.profile as Record<string, unknown>;
+    profileObj = canonicalize(strategyFields) as Record<string, unknown>;
+  }
 
   return {
     modelId: opts.modelId ?? null,
