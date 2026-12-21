@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-22 — PolyBolt Chainlink Entitlement (`4010`/`4012`): `CHAINLINK_API_KEY` Support, Auto-Fallback to Pyth 1 Hz Spot & Clean TWAP Pause
+
+- **Context (Polymarket Server Enforcement, 2026-12-22 00:02 WIB):**
+  - Polymarket retired RTDS Chainlink price topics and began enforcing `4010 chainlink_key_required` / `4012 chainlink_not_entitled` + `4011 provider_required` on PolyBolt Chainlink channels (`price.crypto` Chainlink & `price.crypto.twap`), requiring an entitled Chainlink Data Streams key while keeping PolyBolt `provider: "pyth"` (1 Hz USD spot, ~$2 from Coinbase/Chainlink) and REST `polymarket_twap_api` (exact Chainlink 60s TWAP PTB) open.
+- **Code Changes ([polyboltWs.ts](bot/src/streams/polyboltWs.ts), [chainlinkTwap.ts](bot/src/streams/chainlinkTwap.ts), [polymarketLiveWs.ts](bot/src/streams/polymarketLiveWs.ts), [feedGuard.ts](bot/src/monitoring/feedGuard.ts), [loop.ts](bot/src/loop.ts)):**
+  - Added optional `chainlink_api_key` support in `buildAuthFrame()` / `pickCredentials()` (reads `CHAINLINK_API_KEY` or `CHAINLINK_DS_API_KEY`, never logged) and explicit `provider: "chainlink"` on `price.crypto.twap` so entitled Chainlink keys work automatically with zero code changes.
+  - Added `fallbackFilter` to `createPolyBoltFeed()`: on non-closing `4010`/`4012`, `polymarketLiveWs.ts` switches immediately to `provider: "pyth"` (1 Hz live spot) on the same authenticated socket instead of falling back to slow `CLWSS`/`RPC`.
+  - When `price.crypto.twap` receives `4010`/`4012` (Chainlink-only channel), pauses PolyBolt TWAP cleanly (`entitlementBlocked: true`) so `polymarket_twap_api` serves exact PTBs without 60s reconnect loops or Telegram `PolyBolt disconnected` spam (`feedGuard.ts` suppresses only TWAP disconnect when `twapEntitlementBlocked`, keeping PTB-not-exact & CLOB-down alerts active).
+
 ## 2026-12-21 — Rebalance ETH (`38%`) & SOL (`42%`) ML Confidence Floors Without Bankroll Reset
 
 - **Live Profile Update (`polyvps`, `data-eth/model_profiles.json` & `data-sol/model_profiles.json` — `polybtc15-bot` untouched):**

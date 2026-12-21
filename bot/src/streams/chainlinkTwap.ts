@@ -49,7 +49,7 @@ const polybolt: PolyBoltFeed | null = mode === 'polybolt'
   ? createPolyBoltFeed({
       name: 'TWAP',
       channel: POLYBOLT_TWAP_CHANNEL,
-      filter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, window_seconds: 60 },
+      filter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, window_seconds: 60, provider: 'chainlink' },
       keepMs: KEEP_MS,
     })
   : null;
@@ -58,6 +58,7 @@ export interface TwapFeedHealth extends RtdsTickFeedHealth {
   mode: TwapFeedMode;
   polybolt: PolyBoltHealth | null;
   rtds: RtdsTickFeedHealth | null;
+  entitlementBlocked: boolean;
 }
 
 /** Which source is primary ('polybolt' or 'rtds'); fixed for the process life. */
@@ -123,5 +124,6 @@ export function getTwapFeedHealth(): TwapFeedHealth {
     parseErrors: (pb?.parseErrors ?? 0) + (rd?.parseErrors ?? 0),
     polybolt: pb,
     rtds: rd,
+    entitlementBlocked: pb?.entitlementBlocked === true,
   };
 }

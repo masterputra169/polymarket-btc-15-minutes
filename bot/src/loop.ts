@@ -1481,6 +1481,7 @@ export async function pollOnce() {
         const ts = (feedHealth as { lastTick?: { ts?: number } } | null)?.lastTick?.ts;
         return ts ? Math.max(0, Date.now() - Number(ts)) : null;
       })(),
+      twapEntitlementBlocked: (feedHealth as { entitlementBlocked?: boolean } | null)?.entitlementBlocked === true,
       clobStatus: clobFeed.status,
     });
 

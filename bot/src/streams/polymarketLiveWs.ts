@@ -52,6 +52,7 @@ const pbSpot: PolyBoltFeed | null = FEED_MODE === 'polybolt'
       name: 'SPOT',
       channel: POLYBOLT_CRYPTO_CHANNEL,
       filter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, provider: 'chainlink' },
+      fallbackFilter: { symbol: ACTIVE_ASSET_PROFILE.polyboltSymbol, provider: 'pyth' },
       keepMs: SPOT_KEEP_MS,
     })
   : null;

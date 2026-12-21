@@ -439,3 +439,66 @@ describe('chainlinkTwap seam', () => {
     }
   });
 });
+
+describe('PolyBolt Chainlink entitlement (4010/4012) & Pyth fallback', () => {
+  test('includes chainlink_api_key in auth frame when configured in credentials', () => {
+    expect(buildAuthFrame({ apiKey: 'k', secret: 's', passphrase: 'p', chainlinkApiKey: 'cl-uuid-1' }, 'a1')).toEqual({
+      op: 'auth',
+      rid: 'a1',
+      auth: { apiKey: 'k', secret: 's', passphrase: 'p' },
+      chainlink_api_key: 'cl-uuid-1',
+    });
+    const creds = pickCredentials({
+      POLYMARKET_API_KEY: 'k',
+      POLYMARKET_API_SECRET: 's',
+      POLYMARKET_API_PASSPHRASE: 'p',
+      CHAINLINK_API_KEY: 'cl-uuid-2',
+    });
+    expect(creds?.chainlinkApiKey).toBe('cl-uuid-2');
+  });
+
+  test('switches seamlessly to fallbackFilter (Pyth) on 4010/4012 without dropping the open socket', () => {
+    const h = harness({
+      channel: POLYBOLT_CRYPTO_CHANNEL,
+      filter: { symbol: 'btcusd', provider: 'chainlink' },
+      fallbackFilter: { symbol: 'btcusd', provider: 'pyth' },
+    });
+    h.feed.start();
+    const sock = h.sockets[0];
+    sock.emit('open');
+    send(sock, { op: 'authed', rid: 'a1' });
+    expect(JSON.parse(sock.sent[1]).subscriptions[0].filter).toEqual({ symbol: 'btcusd', provider: 'chainlink' });
+
+    // Server rejects Chainlink entitlement (non-closing 4010/4012)
+    send(sock, { op: 'error', channel: POLYBOLT_CRYPTO_CHANNEL, rid: 's1', code: 'chainlink_key_required', status: 4010 });
+    expect(h.sockets).toHaveLength(1);
+    expect(sock.terminated).toBe(false);
+    expect(JSON.parse(sock.sent[2]).subscriptions[0].filter).toEqual({ symbol: 'btcusd', provider: 'pyth' });
+
+    send(sock, { op: 'subscribed', channel: POLYBOLT_CRYPTO_CHANNEL, rid: 's1', provider: 'pyth' });
+    expect(h.feed.health().subscribed).toBe(true);
+    expect(h.feed.health().provider).toBe('pyth');
+    expect(h.feed.health().entitlementBlocked).toBe(false);
+    h.feed.stop();
+  });
+
+  test('pauses cleanly without reconnect spam when 4010/4012 occurs and no fallbackFilter exists (TWAP)', () => {
+    vi.useFakeTimers();
+    const h = harness({
+      channel: POLYBOLT_TWAP_CHANNEL,
+      filter: { symbol: 'btcusd', window_seconds: 60, provider: 'chainlink' },
+    });
+    h.feed.start();
+    const sock = h.sockets[0];
+    sock.emit('open');
+    send(sock, { op: 'authed', rid: 'a1' });
+    send(sock, { op: 'error', channel: POLYBOLT_TWAP_CHANNEL, rid: 's1', code: 'chainlink_not_entitled', status: 4012 });
+
+    expect(h.feed.health().entitlementBlocked).toBe(true);
+    expect(h.feed.health().connected).toBe(false);
+    // Advance 5 minutes — must NOT spam reconnects
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(h.sockets).toHaveLength(1);
+    h.feed.stop();
+  });
+});

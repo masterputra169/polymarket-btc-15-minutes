@@ -59,6 +59,8 @@ export interface PolyBoltCredentials {
   apiKey: string;
   secret: string;
   passphrase: string;
+  /** Optional Chainlink Data Streams key ID (`Username` UUID from app.chain.link) for Chainlink-backed channels. */
+  chainlinkApiKey?: string;
 }
 
 export interface PolyBoltSubscription {
@@ -93,6 +95,8 @@ export interface PolyBoltHealth {
   source: string | null;
   provider: string | null;
   lastCloseCode: number | null;
+  /** True when the server rejected Chainlink entitlement (4010/4012) and no fallback provider exists. */
+  entitlementBlocked: boolean;
 }
 
 export interface PolyBoltFeed {
@@ -111,6 +115,8 @@ export interface PolyBoltFeedOptions {
   name: string;
   channel: string;
   filter: Record<string, unknown>;
+  /** Optional fallback filter (e.g. provider:'pyth') used on the same open socket if Chainlink rejects with 4010/4012. */
+  fallbackFilter?: Record<string, unknown>;
   keepMs?: number;
   url?: string;
   now?: () => number;
@@ -131,13 +137,14 @@ export interface PolyBoltDataFrame {
 
 // ── Pure helpers (exported for tests) ───────────────────────────────────────
 
-/** CLOB L2 credential trio from env. Never logged. */
+/** CLOB L2 credential trio (+ optional Chainlink Data Streams key ID) from env. Never logged. */
 export function pickCredentials(env: NodeJS.ProcessEnv = process.env): PolyBoltCredentials | null {
   const apiKey = String(env.POLYMARKET_API_KEY ?? '').trim();
   const secret = String(env.POLYMARKET_API_SECRET ?? '').trim();
   const passphrase = String(env.POLYMARKET_API_PASSPHRASE ?? '').trim();
   if (!apiKey || !secret || !passphrase) return null;
-  return { apiKey, secret, passphrase };
+  const chainlinkApiKey = String(env.CHAINLINK_API_KEY || env.CHAINLINK_DS_API_KEY || '').trim();
+  return chainlinkApiKey ? { apiKey, secret, passphrase, chainlinkApiKey } : { apiKey, secret, passphrase };
 }
 
 /**
@@ -161,11 +168,13 @@ export function rtdsFallbackEnabled(env: NodeJS.ProcessEnv = process.env): boole
 }
 
 export function buildAuthFrame(creds: PolyBoltCredentials, rid = 'a1'): Record<string, unknown> {
-  return {
+  const frame: Record<string, unknown> = {
     op: 'auth',
     rid,
     auth: { apiKey: creds.apiKey, secret: creds.secret, passphrase: creds.passphrase },
   };
+  if (creds.chainlinkApiKey) frame.chainlink_api_key = creds.chainlinkApiKey;
+  return frame;
 }
 
 export function buildSubscribeFrame(subscriptions: PolyBoltSubscription[], rid = 's1'): Record<string, unknown> {
@@ -278,6 +287,9 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
   let lastReplayMs = 0;
   let stallStreak = 0;
   let credsCache: PolyBoltCredentials | null = null;
+  let activeFilter: Record<string, unknown> = opts.filter;
+  let usingFallbackFilter = false;
+  let entitlementBlocked = false;
 
   const clearTimers = () => {
     for (const t of timers) clearInterval(t);
@@ -323,7 +335,7 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
     const socket = ws;
     if (!socket) return;
     try {
-      socket.send(JSON.stringify(buildSubscribeFrame([{ channel: opts.channel, filter: opts.filter }])));
+      socket.send(JSON.stringify(buildSubscribeFrame([{ channel: opts.channel, filter: activeFilter }])));
     } catch (err) {
       log.warn(expected.channel + ': subscribe send failed: ' + ((err as Error)?.message ?? err));
       forceReconnect(undefined, 'subscribe send failed');
@@ -376,6 +388,29 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
       authState = 'unavailable';
       log.warn(expected.channel + ': auth_unavailable — verifier unreachable, retrying soon');
       forceReconnect(15_000, 'auth_unavailable');
+      return;
+    }
+    if (code === 'chainlink_key_required' || code === 'chainlink_not_entitled') {
+      // Non-closing entitlement rejection (4010/4012): switch immediately to fallbackFilter
+      // (e.g. Pyth 1 Hz) on the already-open authenticated socket, or pause cleanly without
+      // spamming 60s reconnects & Telegram alerts when no alternate provider exists (TWAP).
+      if (opts.fallbackFilter && !usingFallbackFilter) {
+        usingFallbackFilter = true;
+        activeFilter = opts.fallbackFilter;
+        log.warn(expected.channel + ': ' + code + ' — switching live stream to fallback ' + JSON.stringify(activeFilter));
+        sendSubscribe();
+        return;
+      }
+      entitlementBlocked = true;
+      log.warn(expected.channel + ': ' + code + ' (Chainlink Data Streams entitlement required) — pausing PolyBolt stream; exact PTB stays served by polymarket_twap_api');
+      running = false;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      clearTimers();
+      drop(ws);
+      ws = null;
+      connected = false;
+      authenticated = false;
+      subscribed = false;
       return;
     }
     policyErrors++;
@@ -551,7 +586,10 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
       if (running) return;
       running = true;
       stallStreak = 0;
-      log.info(expected.channel + ': connecting to ' + url + ' (filter ' + JSON.stringify(opts.filter) + ')');
+      entitlementBlocked = false;
+      usingFallbackFilter = false;
+      activeFilter = opts.filter;
+      log.info(expected.channel + ': connecting to ' + url + ' (filter ' + JSON.stringify(activeFilter) + ')');
       open();
     },
     stop() {
@@ -565,7 +603,7 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
       subscribed = false;
     },
     replay(reason: string) {
-      if (!running) return;
+      if (!running || entitlementBlocked) return;
       const t = now();
       if (t - lastReplayMs < POLYBOLT_REPLAY_MIN_GAP_MS) return;
       lastReplayMs = t;
@@ -595,6 +633,7 @@ export function createPolyBoltFeed(opts: PolyBoltFeedOptions): PolyBoltFeed {
       source,
       provider,
       lastCloseCode,
+      entitlementBlocked,
     }),
   };
 }

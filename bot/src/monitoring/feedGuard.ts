@@ -36,6 +36,7 @@ export interface FeedInput {
   twapMode: string | null;
   twapConnected: boolean;
   twapLastTickAgeMs: number | null;
+  twapEntitlementBlocked?: boolean;
   clobStatus: 'live' | 'quiet' | 'down';
 }
 
@@ -123,8 +124,9 @@ export function evaluateFeedTransitions(
     state.ptb.active = false; state.ptb.badSince = null; state.ptb.alerted = false;
   }
 
-  // PolyBolt TWAP: alert after 60 s disconnected or >90 s without a tick.
-  const twapBad = input.twapMode === 'polybolt' && (
+  // PolyBolt TWAP: alert after 60 s disconnected or >90 s without a tick
+  // (suppressed when intentionally paused by Chainlink 4010/4012 entitlement gate — PTB stays exact via REST).
+  const twapBad = input.twapMode === 'polybolt' && !input.twapEntitlementBlocked && (
     !input.twapConnected || (input.twapLastTickAgeMs != null && input.twapLastTickAgeMs > TWAP_STALE_MS)
   );
   const twapAlert = transition(state.twap, twapBad, TWAP_BAD_MS, input.now,
