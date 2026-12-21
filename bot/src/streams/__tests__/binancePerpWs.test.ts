@@ -11,10 +11,10 @@ describe('binancePerpWs', () => {
     _resetForTest();
   });
 
-  test('builds combined fstream bookTicker + aggTrade URL per asset', () => {
-    expect(buildBinancePerpWsUrl('btcusdt')).toBe('wss://fstream.binance.com/stream?streams=btcusdt@bookTicker/btcusdt@aggTrade');
-    expect(buildBinancePerpWsUrl('ETHUSDT')).toBe('wss://fstream.binance.com/stream?streams=ethusdt@bookTicker/ethusdt@aggTrade');
-    expect(buildBinancePerpWsUrl('solusdt')).toBe('wss://fstream.binance.com/stream?streams=solusdt@bookTicker/solusdt@aggTrade');
+  test('builds combined fstream bookTicker + trade URL per asset', () => {
+    expect(buildBinancePerpWsUrl('btcusdt')).toBe('wss://fstream.binance.com/stream?streams=btcusdt@bookTicker/btcusdt@trade');
+    expect(buildBinancePerpWsUrl('ETHUSDT')).toBe('wss://fstream.binance.com/stream?streams=ethusdt@bookTicker/ethusdt@trade');
+    expect(buildBinancePerpWsUrl('solusdt')).toBe('wss://fstream.binance.com/stream?streams=solusdt@bookTicker/solusdt@trade');
   });
 
   test('parses bookTicker mid/bid/ask and accumulates rolling 1s signed taker flow', () => {
@@ -26,14 +26,14 @@ describe('binancePerpWs', () => {
 
     // Taker BUY (m: false): +$95,000
     ingestBinancePerpMessage(JSON.stringify({
-      stream: 'btcusdt@aggTrade',
-      data: { e: 'aggTrade', p: '95000.00', q: '1.0', m: false },
+      stream: 'btcusdt@trade',
+      data: { e: 'trade', p: '95000.00', q: '1.0', m: false },
     }), t0 + 100);
 
     // Taker SELL (m: true): -$23,750
     ingestBinancePerpMessage(JSON.stringify({
-      stream: 'btcusdt@aggTrade',
-      data: { e: 'aggTrade', p: '95000.00', q: '0.25', m: true },
+      stream: 'btcusdt@trade',
+      data: { e: 'trade', p: '95000.00', q: '0.25', m: true },
     }), t0 + 500);
 
     const s1 = getPerpSnapshot(t0 + 600);

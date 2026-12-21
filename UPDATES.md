@@ -9,7 +9,7 @@
 ## 2026-12-21 — Binance Perp Futures 1 Hz Tape Feed (`pf`/`pfb`/`pfa`/`pff`), `peakBankroll` High-Water Fix & Strategy Epoch Key Registration
 
 - **Passive Binance USD-M Perpetual Futures 1 Hz Tape ([binancePerpWs.ts](bot/src/streams/binancePerpWs.ts), [tapeFormat.ts](bot/src/tape/tapeFormat.ts), [marketTape.ts](bot/src/tape/marketTape.ts), [bot/index.ts](bot/index.ts)):**
-  - Added non-blocking combined WebSocket stream (`wss://fstream.binance.com/stream?streams=<sym>@bookTicker/<sym>@aggTrade`, opt-out via `BINANCE_PERP_WS_ENABLED=false`) capturing perp mid (`pf`), best bid/ask (`pfb`/`pfa`), and rolling 1 s signed taker flow in USD (`pff`) for BTC, ETH, and SOL onto 1 Hz `s` tape lines (zero impact on trading loop).
+  - Added non-blocking combined WebSocket stream (`wss://fstream.binance.com/stream?streams=<sym>@bookTicker/<sym>@trade`, opt-out via `BINANCE_PERP_WS_ENABLED=false`) capturing perp mid (`pf`), best bid/ask (`pfb`/`pfa`), and rolling 1 s signed taker flow in USD (`pff`) for BTC, ETH, and SOL onto 1 Hz `s` tape lines (zero impact on trading loop).
 - **Fixed `peakBankroll` Drop on 4h Inactivity ([positionTracker.ts](bot/src/trading/positionTracker.ts)):**
   - Removed `state.peakBankroll = state.bankroll` from `resetConsecutiveLosses()` (`inactivity_4hr`) so selective bots sitting idle for 4 hours never silently erase their true high-water mark and drawdown tracking.
 - **Registered Phase-2 Strategy Keys in Auto-Archiver ([strategyEpoch.ts](bot/src/trading/strategyEpoch.ts)):**

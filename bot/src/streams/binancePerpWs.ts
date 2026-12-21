@@ -1,5 +1,5 @@
 /**
- * Binance USD-M Perpetual Futures public WebSocket stream (bookTicker + aggTrade).
+ * Binance USD-M Perpetual Futures public WebSocket stream (bookTicker + trade).
  *
  * Passive, record-only 1 Hz tape companion for BTC/ETH/SOL perpetual futures lead-lag
  * (50-200 ms spot lead) and 1 s signed perp taker flow (USD notional).
@@ -81,7 +81,7 @@ export function getPerpSnapshot(now = Date.now()): BinancePerpSnapshot {
 }
 
 /**
- * Ingest a raw Binance Futures combined-stream JSON frame (`bookTicker` or `aggTrade`).
+ * Ingest a raw Binance Futures combined-stream JSON frame (`bookTicker`, `trade`, or `aggTrade`).
  * Exported for deterministic unit testing.
  */
 export function ingestBinancePerpMessage(raw: RawData | string, now = Date.now()): void {
@@ -108,7 +108,7 @@ export function ingestBinancePerpMessage(raw: RawData | string, now = Date.now()
       return;
     }
 
-    if (stream.endsWith('@aggTrade') || d.e === 'aggTrade') {
+    if (stream.endsWith('@trade') || stream.endsWith('@aggTrade') || d.e === 'trade' || d.e === 'aggTrade') {
       const px = Number(d.p);
       const qty = Number(d.q);
       if (!Number.isFinite(px) || !Number.isFinite(qty) || px <= minPx || px >= maxPx || qty <= 0) return;
@@ -148,7 +148,7 @@ function scheduleReconnect(): void {
 
 export function buildBinancePerpWsUrl(streamSymbol = ACTIVE_ASSET_PROFILE.binanceStream): string {
   const sym = streamSymbol.trim().toLowerCase();
-  return `wss://fstream.binance.com/stream?streams=${sym}@bookTicker/${sym}@aggTrade`;
+  return `wss://fstream.binance.com/stream?streams=${sym}@bookTicker/${sym}@trade`;
 }
 
 export function connect(): void {
