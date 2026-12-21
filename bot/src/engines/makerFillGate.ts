@@ -262,6 +262,7 @@ export function evaluateStoikovQueueGate({
   askSize,
   maxAbsImb1 = 0.45,
   minMicroSkew = -0.001,
+  isTaker = false,
 }: {
   bestBid?: number | null;
   bestAsk?: number | null;
@@ -269,6 +270,8 @@ export function evaluateStoikovQueueGate({
   askSize?: number | null;
   maxAbsImb1?: number;
   minMicroSkew?: number;
+  /** When true (Taker FOK mode), skip the Maker-only bid back-of-wall trap (+imb1); thick bid demand is favorable for takers lifting the ask. */
+  isTaker?: boolean;
 }): { ok: boolean; reason: string | null; imb1: number | null; microSkew: number | null } {
   if (
     bestBid == null || bestAsk == null || bidSize == null || askSize == null ||
@@ -292,7 +295,7 @@ export function evaluateStoikovQueueGate({
       microSkew,
     };
   }
-  if (imb1 > maxAbsImb1) {
+  if (!isTaker && imb1 > maxAbsImb1) {
     return {
       ok: false,
       reason: `Queue back-of-wall trap: L1 imb +${(imb1 * 100).toFixed(0)}% > +${(maxAbsImb1 * 100).toFixed(0)}% (Moallemi-Yuan)`,

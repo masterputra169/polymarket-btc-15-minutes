@@ -1061,6 +1061,7 @@ export function applyTradeFilters({
       bestAsk: sideBook.bestAsk,
       bidSize: sideBook.bidSize,
       askSize: sideBook.askSize,
+      isTaker: process.env.DISABLE_DIRECTIONAL_MAKER === 'true',
       ...(Number.isFinite(rawImb) && rawImb > 0 ? { maxAbsImb1: rawImb } : {}),
       ...(Number.isFinite(rawSkew) && rawSkew <= 0 ? { minMicroSkew: rawSkew } : {}),
     });

@@ -793,7 +793,9 @@ export async function executeDirectionalTrade({
   leadLagImpulse = null,
   crossFeed = null,
   twapPhysicsZ = null,
+  d1Shock = null,
 }, deps) {
+  const isD1ShockEntry = Boolean(d1Shock?.fire && d1Shock.side === betSide);
   // ── ML availability gate ──
   // Every ML gate in applyTradeFilters is skipped when the model is not loaded (mlConfidence
   // is null), so without this the bot would quietly trade on the rule engine alone — a rule
@@ -840,7 +842,7 @@ export async function executeDirectionalTrade({
 
   deps.updateConfirmation(rec.side);
 
-  if (!deps.isSignalStable(requiredPolls)) {
+  if (!isD1ShockEntry && !deps.isSignalStable(requiredPolls)) {
     const reasons = deps.getInstabilityReasons(requiredPolls);
     const unstableKey = `${marketSlug ?? ''}|${rec.side ?? ''}|${requiredPolls}|${reasons.map(r => r.replace(/^confirm\b.*/, 'confirm')).join('|')}`;
     [_lastUnstableLogAt, _lastUnstableKey] = logThrottled(
@@ -890,7 +892,9 @@ export async function executeDirectionalTrade({
       ? jevForFilter.direction !== rec.side
       : null;
 
-  const filterResult = deps.applyTradeFilters({
+  const filterResult = isD1ShockEntry
+    ? { pass: true, reasons: ['d1_shock_fastpath'], sessionQuality: 1.0 }
+    : deps.applyTradeFilters({
     mlConfidence: effectiveMlConf,
     mlAvailable: mlResult.available,
     mlSide: mlResult.available ? mlResult.mlSide : null,
@@ -941,6 +945,12 @@ export async function executeDirectionalTrade({
   });
   // Market tape decision trail: every reason, including the ones after the first.
   noteTapeFilters(filterResult.pass, filterResult.reasons);
+  if (isD1ShockEntry) {
+    log.info(
+      `[D1Shock] Fast-path FOK ${betSide} @ ${(betMarketPrice * 100).toFixed(1)}c ` +
+      `(netEdge=${((d1Shock?.edge ?? 0) * 100).toFixed(1)}%, P=${((betEnsembleProb ?? 0) * 100).toFixed(1)}%, underdog=${Boolean(d1Shock?.isUnderdog)})`,
+    );
+  }
 
   // Orderbook flow alignment check
   const flowAlign = deps.checkFlowAlignment(betSide);
@@ -948,7 +958,7 @@ export async function executeDirectionalTrade({
   // Smart money flow gate: if early flow strongly disagrees, block the trade.
   // Only block when confidence is high (>0.5) and strength is strong (>0.4).
   // This prevents entering against the dominant early-market flow direction.
-  if (smartFlowSignal && smartFlowSignal.confidence > 0.5 && smartFlowSignal.strength > 0.4) {
+  if (!isD1ShockEntry && smartFlowSignal && smartFlowSignal.confidence > 0.5 && smartFlowSignal.strength > 0.4) {
     const flowAgrees = smartFlowSignal.agreesWithSide?.(betSide) ?? true;
     if (!flowAgrees && smartFlowSignal.window === 'EARLY') {
       log.info(`Smart flow gate blocked: ${betSide} vs early flow ${smartFlowSignal.direction} (str=${smartFlowSignal.strength} conf=${smartFlowSignal.confidence})`);
@@ -958,7 +968,7 @@ export async function executeDirectionalTrade({
 
   // ── Monte Carlo Simulation Gate ──
   // Independent P(UP) from GBM price paths. Block when MC strongly disagrees or tail risk elevated.
-  if (mcResult && BOT_CONFIG.monteCarlo.enabled) {
+  if (!isD1ShockEntry && mcResult && BOT_CONFIG.monteCarlo.enabled) {
     const mcProbForSide = betSide === 'UP' ? mcResult.pUp : mcResult.pDown;
     const minAgree = BOT_CONFIG.monteCarlo.minAgreementProb;
 
@@ -987,7 +997,7 @@ export async function executeDirectionalTrade({
   }
 
   // Stage-2 Meta-Labeler veto gate (no-op in SHADOW or pre-promotion AUTO mode; blocks low P(WIN) once promoted to VETO)
-  if (mlResult.available && (betSide === 'UP' || betSide === 'DOWN') && betMarketPrice != null && Number.isFinite(betMarketPrice)) {
+  if (!isD1ShockEntry && mlResult.available && (betSide === 'UP' || betSide === 'DOWN') && betMarketPrice != null && Number.isFinite(betMarketPrice)) {
     const mlSideProb = betSide === 'UP' ? mlResult.mlProbUp : (1 - mlResult.mlProbUp);
     const metaBlock = checkMetaLabelerAdvisory({
       entryPrice: betMarketPrice,
@@ -1114,6 +1124,7 @@ export async function executeDirectionalTrade({
   // Inductive Venn-Abers conservative lower-bound edge guard (Vovk et al., NeurIPS 2015; opt-in):
   // Once >=20 live calibrated samples exist, require conservative lower-bound P(win) >= market price.
   if (
+    !isD1ShockEntry &&
     process.env.VENN_ABERS_EDGE_GUARD === 'true' &&
     mlResult?.available &&
     typeof mlResult.mlProbUp === 'number' &&
@@ -1365,6 +1376,11 @@ export async function executeDirectionalTrade({
   entryData.jevRegime = jevForEntry?.regime ?? null;
   entryData.jevCallTs = jevForEntry?.ts ?? null;
   entryData.jevConflict = jevForEntry && jevForEntry.direction !== 'NO_EDGE' ? jevForEntry.direction !== betSide : null;
+  if (isD1ShockEntry) {
+    entryData.d1Shock = true;
+    entryData.d1ShockNetEdge = d1Shock?.edge ?? null;
+    entryData.d1ShockUnderdog = Boolean(d1Shock?.isUnderdog);
+  }
 
   if (dryRun) {
     // Simulate the fill and book it through the same hooks the live path uses.
@@ -1373,7 +1389,7 @@ export async function executeDirectionalTrade({
     const betBook = betSide === 'UP' ? orderbookUp : orderbookDown;
     const limCfg = getEffectiveLimitOrderConfig();
     const elapsedMin = timeLeftMin != null ? Math.max(0, 15 - timeLeftMin) : null;
-    const directionalMakerDisabled = process.env.DISABLE_DIRECTIONAL_MAKER === 'true';
+    const directionalMakerDisabled = process.env.DISABLE_DIRECTIONAL_MAKER === 'true' || isD1ShockEntry;
     const liveRoute = (!directionalMakerDisabled && limCfg?.enabled && limCfg?.dryRunMakerSim !== false && elapsedMin != null)
       ? routeOrder({
         bestAsk: betBook?.bestAsk ?? betMarketPrice,

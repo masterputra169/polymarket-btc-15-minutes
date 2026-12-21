@@ -2259,6 +2259,38 @@ export async function pollOnce() {
     rec.strength = rec.confidence;
     rec.edge = edge.bestEdge;
 
+    // Fast-path FOK promotion for D1_SHOCK_TAKER_ENABLED:
+    // When D1 detects a >=4bp 3s impulse with >=3c net edge & full L1 ask depth,
+    // promote directly to ENTER (1 trade/market, exact PTB, not halted, 0.5-14.5m left)
+    // so legacy decide() / minEntryEdge=6% / multi-poll stability do not kill 1-3s shocks.
+    let d1ShockActive = false;
+    if (
+      d1Shock?.fire &&
+      d1Shock.side &&
+      d1Shock.ask != null &&
+      isExactPtbNow &&
+      timeLeftMin != null &&
+      timeLeftMin >= 0.5 &&
+      timeLeftMin <= 14.5 &&
+      (marketSlug ? (exportMarketTradeCounts()[marketSlug] ?? 0) === 0 : false)
+    ) {
+      const shockHalt = shouldHalt({
+        dailyPnLPct: getDailyPnLPct(),
+        bankroll: getBankroll(),
+        consecutiveLosses: getConsecutiveLosses(),
+        drawdownPct: getDrawdownPct(),
+      });
+      if (!shockHalt.halt) {
+        d1ShockActive = true;
+        rec.action = 'ENTER';
+        rec.side = d1Shock.side;
+        rec.confidence = 'SHOCK_FOK' as typeof rec.confidence;
+        rec.strength = 'SHOCK_FOK';
+        rec.edge = d1Shock.edge;
+        rec.reason = `D1 shock FOK (${d1Shock.isUnderdog ? 'underdog' : 'favorite'}): edge ${(d1Shock.edge * 100).toFixed(1)}% @ ${(d1Shock.ask * 100).toFixed(1)}c, 3s ${(d1Pred?.btcRet3sBps ?? 0).toFixed(1)}bp`;
+      }
+    }
+
     // Market tape decision trail (record only, never throws): what this poll decided.
     const jevLatestRaw = getJevLatestForTape();
     // Tape context: only when the cached decision belongs to this market.
@@ -2364,8 +2396,9 @@ export async function pollOnce() {
     const betSide = rec.side;
     const betEnsembleProb = betSide === 'UP' ? ensembleUp
       : betSide === 'DOWN' ? ensembleDown : null;
-    const betMarketPrice = betSide === 'UP' ? marketUp
-      : betSide === 'DOWN' ? marketDown : null;
+    const betMarketPrice = d1ShockActive && d1Shock?.ask != null
+      ? d1Shock.ask
+      : (betSide === 'UP' ? marketUp : betSide === 'DOWN' ? marketDown : null);
     const bankroll = getBankroll();
 
     const betOrderbook = betSide === 'UP' ? orderbookUp : betSide === 'DOWN' ? orderbookDown : null;
@@ -2375,10 +2408,11 @@ export async function pollOnce() {
       fillRate: getFillRate(),
     } : null;
 
-    const betSizing = computeBetSizing({
+    let betSizing = computeBetSizing({
       action: rec.action, side: betSide,
       ensembleProb: betEnsembleProb, marketPrice: betMarketPrice,
-      edge: edge.bestEdge, confidence: rec.confidence,
+      edge: d1ShockActive && d1Shock ? d1Shock.edge : edge.bestEdge,
+      confidence: rec.confidence,
       regimeInfo, feedbackStats,
       ml: mlResult.available ? { status: 'ready', side: mlResult.mlSide, confidence: mlResult.mlConfidence } : null,
       bankroll,
@@ -2386,8 +2420,17 @@ export async function pollOnce() {
       smartFlowSignal,
       entryTimingScore,
       mcResult,
-      probShrinkToMarket: getEffectiveKellyProbShrink(),
+      probShrinkToMarket: d1ShockActive ? 1.0 : getEffectiveKellyProbShrink(),
     });
+    if (d1ShockActive && !betSizing.shouldBet && betMarketPrice != null && betMarketPrice > 0.05 && bankroll >= 1) {
+      const shockUsd = Math.round(Math.min(bankroll * 0.035, Math.max(1.0, 5 * betMarketPrice)) * 100) / 100;
+      betSizing = {
+        ...betSizing,
+        shouldBet: true,
+        betAmount: Math.min(shockUsd, bankroll),
+        rationale: `D1 shock FOK sizing ($${shockUsd.toFixed(2)}, edge ${((d1Shock?.edge ?? 0) * 100).toFixed(1)}%)`,
+      };
+    }
 
     // ── 9. Feedback tracking (stale cleanup) ──
     try {
@@ -3146,6 +3189,7 @@ export async function pollOnce() {
           realizedVolPct: realizedVol?.realizedVolPct ?? null,
           leadLagImpulse, crossFeed,
           twapPhysicsZ: phys?.z ?? sig?.v4Signals?.twapPhysicsZ ?? null,
+          d1Shock: d1ShockActive ? d1Shock : null,
         }, {
           updateConfirmation,
           isSignalStable,

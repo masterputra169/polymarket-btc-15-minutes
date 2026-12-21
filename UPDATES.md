@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-21 — Unblock D1 Shock Fast-Path FOK, Taker-Aware Stoikov Queue Gate & ETH/SOL Calibrated `minEntryEdge` (`5%`)
+
+- **Wired D1 Shock Fast-Path FOK ([loop.ts](bot/src/loop.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts)):**
+  - Fixed a live execution bottleneck where `evaluateShockTrigger` (`D1_SHOCK_TAKER_ENABLED=true`) only disabled Maker without bypassing legacy `decide()` / `isSignalStable()` / `applyTradeFilters()` (`minEntryEdge=6%`), effectively preventing 1–3 s `>= 4bp / >= 3c` D1 shocks from executing.
+  - Promoted verified `d1Shock.fire` signals (exact PTB, `0.5–14.5m` left, `0` trades in market, not circuit-breaker halted) directly to FOK execution (`isMaker: false`, stamped `d1Shock: true` in journal) while retaining every execution & safety guard (`isClobOutageActive`, `validatePrice`, `validateTrade`, `checkEntryInvariants`, `checkCorrelatedWindowGuard`, `isAskRunaway`, L1/L2 ask depth & slippage).
+- **Taker-Aware Stoikov/Queue Gate ([makerFillGate.ts](bot/src/engines/makerFillGate.ts), [tradeFilters.ts](bot/src/safety/tradeFilters.ts)):**
+  - Added `isTaker` flag (passed `process.env.DISABLE_DIRECTIONAL_MAKER === 'true'`) to `evaluateStoikovQueueGate` so Taker FOK mode no longer blocks favorable bid-heavy orderbooks (`Queue back-of-wall trap: +imb1 > +60%` is a passive Maker hazard, not a Taker hazard; blocked `3,747×` BTC / `5,463×` ETH / `2,467×` SOL in 24h) while keeping adverse `microSkew` and `-imb1` ask-dump protection intact.
+- **ETH & SOL Calibrated `minEntryEdge` (`8.0% → 5.0%`, `polyvps` `model_profiles.json`):**
+  - Lowered ETH (`20261208-p2-0f081c`) and SOL (`20261208-p2-0c8642`) `minEntryEdge` from legacy `8.0%` (tuned for rule-inflated edge) to `5.0%` to match honest `ENSEMBLE_ML_ONLY=true` + `ML_ONLINE_CALIBRATION_MODE=active` probabilities while preserving `62c` hard price caps and `\$100.00` bankrolls.
+
 ## 2026-12-21 — Binance Perp Futures 1 Hz Tape Feed (`pf`/`pfb`/`pfa`/`pff`), `peakBankroll` High-Water Fix & Strategy Epoch Key Registration
 
 - **Passive Binance USD-M Perpetual Futures 1 Hz Tape ([binancePerpWs.ts](bot/src/streams/binancePerpWs.ts), [tapeFormat.ts](bot/src/tape/tapeFormat.ts), [marketTape.ts](bot/src/tape/marketTape.ts), [bot/index.ts](bot/index.ts)):**

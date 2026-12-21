@@ -80,6 +80,17 @@ describe('Gate 23 — Stoikov Micro-Price & L1 Queue-Position Guard', () => {
     expect(evaluateStoikovQueueGate(mildAsk).ok).toBe(false);
     expect(evaluateStoikovQueueGate({ ...mildAsk, maxAbsImb1: 0.60, minMicroSkew: -0.002 }).ok).toBe(true);
   });
+
+  test('in Taker FOK mode (isTaker=true), skips Maker-only +imb1 back-of-wall trap while keeping adverse ask-dump & skew blocks', () => {
+    // Heavy bid support (imb1 = +0.80): blocked for Maker, ALLOWED for Taker lifting the ask
+    const bidSupport = { bestBid: 0.55, bestAsk: 0.56, bidSize: 900, askSize: 100 };
+    expect(evaluateStoikovQueueGate({ ...bidSupport, isTaker: false }).ok).toBe(false);
+    expect(evaluateStoikovQueueGate({ ...bidSupport, isTaker: true }).ok).toBe(true);
+
+    // Heavy ask dump (imb1 = -0.78): STILL blocked for Taker
+    const askDump = { bestBid: 0.55, bestAsk: 0.56, bidSize: 100, askSize: 800 };
+    expect(evaluateStoikovQueueGate({ ...askDump, isTaker: true }).ok).toBe(false);
+  });
 });
 
 describe('Inductive Venn-Abers & Temporal Conformal Adaptive Sigma', () => {
