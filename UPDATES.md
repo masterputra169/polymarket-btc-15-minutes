@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-21 — `D1Shock` Skip First 5 Minutes (`timeLeft <= 10m`) & Continuous Basis/Kalman Across Rollovers
+
+- **Restricted `D1Shock` Fast-Path Window ([loop.ts](bot/src/loop.ts)):**
+  - Tightened `D1Shock` max `timeLeftMin` from `14.5m` to `10.0m` (`D1_SHOCK_MAX_TIME_LEFT_MIN`, default `10.0` = skip first 5 min of each 15m window). Zero-leakage 75-day breakdown showed first-5m wicks degraded `SELECT` (`[120–300s]` `-23%` to `-52%`), whereas `secs_into >= 300` (`timeLeft <= 10m`) lifted `SELECT` WR `57.1% → 65.8%` / ROI `+2.73% → +16.14%` and untouched `VALIDATE` WR `59.5% → 64.2%` / ROI `+22.47% → +32.02%`.
+- **Preserved Cross-Market `basisRing` & Kalman State ([d1StationaryModel.ts](bot/src/ml/d1StationaryModel.ts)):**
+  - Moved `basisRing` and `kfX`/`kfV` resets out of `resetMarket()` into `resetAll()` so the 5-minute median Binance−Chainlink basis and kinematic Kalman filter stay continuous across 15m window rollovers instead of cold-starting every market.
+
 ## 2026-12-21 — Unblock D1 Shock Fast-Path FOK, Taker-Aware Stoikov Queue Gate & ETH/SOL Calibrated `minEntryEdge` (`5%`)
 
 - **Wired D1 Shock Fast-Path FOK ([loop.ts](bot/src/loop.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts)):**

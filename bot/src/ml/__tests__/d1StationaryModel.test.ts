@@ -146,4 +146,52 @@ describe('d1StationaryModel', () => {
     expect(f.bookAgeMs).toBe(2000);
     expect(f.btcMoveSinceBookBps).toBeCloseTo(10, 4);
   });
+
+  it('preserves rolling Binance-Chainlink basis across 15m market rollovers', () => {
+    expect(loadD1StationaryModel()).toBe(true);
+    const art = getD1Artifact()!;
+    const engine = new D1RollingEngine();
+    const baseMs = 1_700_000_000_000;
+
+    // Seed 10 seconds of steady +$50 Binance-over-Oracle basis in market 1
+    for (let s = 0; s < 10; s++) {
+      engine.updateAndPredict(art, {
+        nowMs: baseMs + s * 1000,
+        slug: 'btc-updown-15m-1700000000',
+        secsInto: 880 + s,
+        btcPrice: 50_050,
+        oraclePrice: 50_000,
+        exactPtb: 50_000,
+        orderbookUp: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+        orderbookDown: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+      });
+    }
+
+    // Roll into market 2 where Binance temporarily spikes +$80 above oracle (basis widens +$30),
+    // while oracle sits right at PTB ($50,000) -> median basis (~+$50) must persist across rollover
+    // so logit_twap_btc_off reflects the +$30 genuine Binance lead instead of zeroing to 0!
+    engine.updateAndPredict(art, {
+      nowMs: baseMs + 11_000,
+      slug: 'btc-updown-15m-1700000900',
+      secsInto: 1,
+      btcPrice: 50_050,
+      oraclePrice: 50_000,
+      exactPtb: 50_000,
+      orderbookUp: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+      orderbookDown: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+    });
+    const afterRoll = engine.updateAndPredict(art, {
+      nowMs: baseMs + 12_000,
+      slug: 'btc-updown-15m-1700000900',
+      secsInto: 2,
+      btcPrice: 50_080,
+      oraclePrice: 50_000,
+      exactPtb: 50_000,
+      orderbookUp: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+      orderbookDown: { bestBid: 0.49, bestAsk: 0.51, bidSize: 100, askSize: 100 },
+    });
+    expect(afterRoll).not.toBeNull();
+    // Feature index 21 = logit_twap_btc_off; with preserved +$50 median basis, settleExpBtc = 50080 - 50 = 50030 > PTB 50000 -> positive!
+    expect(afterRoll!.features![21]).toBeGreaterThan(0.05);
+  });
 });

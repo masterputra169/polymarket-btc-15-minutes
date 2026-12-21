@@ -27,6 +27,7 @@
 
 import { CONFIG, BOT_CONFIG, ACTIVE_ASSET_PROFILE } from './config.ts';
 import { createLogger } from './logger.ts';
+import { envNum } from './utils/env.ts';
 
 // WebSocket streams (real-time)
 import {
@@ -2261,8 +2262,9 @@ export async function pollOnce() {
 
     // Fast-path FOK promotion for D1_SHOCK_TAKER_ENABLED:
     // When D1 detects a >=4bp 3s impulse with >=3c net edge & full L1 ask depth,
-    // promote directly to ENTER (1 trade/market, exact PTB, not halted, 0.5-14.5m left)
-    // so legacy decide() / minEntryEdge=6% / multi-poll stability do not kill 1-3s shocks.
+    // promote directly to ENTER (1 trade/market, exact PTB, not halted, 0.5-10.0m left;
+    // skipping the noisy first 5m boosted 75d SELECT ROI +2.73%->+16.14% & VALIDATE +22.47%->+32.02%).
+    const d1ShockMaxTimeLeft = envNum(process.env.D1_SHOCK_MAX_TIME_LEFT_MIN, 10.0, 1.0, 14.5);
     let d1ShockActive = false;
     if (
       d1Shock?.fire &&
@@ -2271,7 +2273,7 @@ export async function pollOnce() {
       isExactPtbNow &&
       timeLeftMin != null &&
       timeLeftMin >= 0.5 &&
-      timeLeftMin <= 14.5 &&
+      timeLeftMin <= d1ShockMaxTimeLeft &&
       (marketSlug ? (exportMarketTradeCounts()[marketSlug] ?? 0) === 0 : false)
     ) {
       const shockHalt = shouldHalt({

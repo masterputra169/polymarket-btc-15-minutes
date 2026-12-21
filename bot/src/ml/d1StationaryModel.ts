@@ -253,6 +253,14 @@ export class D1RollingEngine {
   resetAll(): void {
     this.btcHist = [];
     this.oraHist = [];
+    this.basisRing = [];
+    this.kfX = null;
+    this.kfV = 0;
+    this.kfP00 = 100;
+    this.kfP01 = 0;
+    this.kfP11 = 10;
+    this.kfLastT = null;
+    this.kfInnovZ = 0;
     this.resetMarket(null);
   }
 
@@ -263,15 +271,7 @@ export class D1RollingEngine {
     this.prevDn = null;
     this.ofiRing = [];
     this.midRing = [];
-    this.basisRing = [];
     this.finalMinOra = [];
-    this.kfX = null;
-    this.kfV = 0;
-    this.kfP00 = 100;
-    this.kfP01 = 0;
-    this.kfP11 = 10;
-    this.kfLastT = null;
-    this.kfInnovZ = 0;
     this.hawkUp3 = 0;
     this.hawkDn3 = 0;
     this.hawkUp10 = 0;
