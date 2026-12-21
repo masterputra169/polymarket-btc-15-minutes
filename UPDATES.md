@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-12-21 — P0-A/B/C: Stationary 1 Hz `D1` Model, CKS MLOFI/Hawkes, Sub-Second Shock Taker & Core Math Fixes
+
+- **P0-A — Core Math, Range Vol & Pipeline Fixes ([quantMath.ts](src/indicators/quantMath.ts), [featureExtract.ts](src/engines/ml/featureExtract.ts), [twapPhysics.ts](bot/src/engines/twapPhysics.ts), [signalComputation.ts](bot/src/engines/signalComputation.ts), [buildTapeV4Dataset.mts](backtest/ml_training/buildTapeV4Dataset.mts)):**
+  - Fixed `computeHurstExponent` to run R/S analysis on log-returns instead of raw `I(1)` price levels (eliminates `0.99` saturation) and added strictly causal `computeGarmanKlassVol` & `computeYangZhangVol` (wired as optional `rangeVol15m` into `twapPhysics.ts`).
+  - Fixed `realized_vol_15m_norm` 100× fallback unit mismatch (`0.15 → 0.0015`), normalized `macd`/`vwap_slope` by spot price for `featurePipeline >= 4` (preserving `v2` compatibility), fixed the final-minute `840s` 1m candle freeze in `buildTapeV4Dataset.mts`, and added opt-in `ENSEMBLE_ML_ONLY=true` to bypass `-29.70%` BSS `ruleProbUp` blending.
+- **P0-B — Stationary 1 Hz `D1` Model, CKS MLOFI/Hawkes & Tape `cb`/`iv` ([exportD1StationaryModel.py](backtest/ml_training/exportD1StationaryModel.py), [d1_stationary_1hz.json](public/ml/d1_stationary_1hz.json), [d1StationaryModel.ts](bot/src/ml/d1StationaryModel.ts), [orderFlowFeatures.ts](bot/src/engines/orderFlowFeatures.ts), [marketTape.ts](bot/src/tape/marketTape.ts), [bot/index.ts](bot/index.ts)):**
+  - Exported zero-intercept 24-feature antisymmetric Ridge-Logit `D1` (`d1-stationary-1hz-20261221`, `base_margin = logit(up_mid)`, RMS scaling, `clip_z = 6.0`; `TRAIN+SELECT → untouched VALIDATE BSS = +0.1075% [+0.051, +0.161]`, `ECE = 0.0117`, scaling to `+4.19%` on `|dp| >= 5c`).
+  - Built zero-dependency TypeScript loader + causal 1 Hz rolling engine (`d1StationaryModel.ts`, fail-open, bit-for-bit parity verified against Python vectors), upgraded `orderFlowFeatures.ts` with multi-level Cont-Kukanov-Stoikov OFI (L1 & L1–5, UP−DN combined), Hawkes EMA intensity imbalance (`3s`/`10s`), and `btcMoveSinceBookBps`, and added null-safe `cb` (Coinbase spot) and `iv` (Deribit DVOL) fields to 1 Hz tape `s` lines.
+- **P0-C — Sub-Second Shock Taker FOK & Anti-Adverse-Selection Routing ([shockTrigger.ts](bot/src/engines/shockTrigger.ts), [loop.ts](bot/src/loop.ts), [tradePipeline.ts](bot/src/engines/tradePipeline.ts), [nautilus-d1-backtest.md](analysis/2026-12-21/nautilus-d1-backtest.md)):**
+  - Added pure `evaluateShockTrigger` enforcing Taker FOK only (never passive `postOnly` Maker on directional shocks, which lost `-6.81%` to `-7.75%` ROI to adverse selection), TRUE L1 full-fill depth check, and best-side underdog support (`>= 3c` net edge, `>= 4bp` 3s shock).
+  - Wired opt-in `D1_MODEL_ENABLED=true`, `D1_SHOCK_TAKER_ENABLED=true` (event-driven `scheduleImmediatePoll()` wake on Binance/CLOB ticks), and `DISABLE_DIRECTIONAL_MAKER=true` (routes directional entries to FOK in both live & dry-run while preserving 100% default behavior when unset).
+
 ## 2026-12-17 — Unlock `polysol15-bot` to 24-Hour All-Sessions Without Bankroll Reset
 
 - **Change (`polyvps`, `/opt/polybtc15/bot/.env.sol` — `polysol15-bot` restarted only; BTC & ETH untouched):**

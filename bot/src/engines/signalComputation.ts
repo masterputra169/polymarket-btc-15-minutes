@@ -20,7 +20,8 @@ import { getTrainedSignalModifiers } from '../adapters/mlLoader.ts';
 import { simulateBTCPaths } from './monteCarlo.ts';
 import { computeCrossFeedMetrics, computeOracleDeltaWindowRatio } from './settlePrice.ts';
 import { isExactPtbSource } from './ptbSources.ts';
-import { twapVarianceSeconds, spotVolPerSecond } from './twapPhysics.ts';
+import { spotVolPerSecond, twapPhysics } from './twapPhysics.ts';
+import { computeGarmanKlassVol } from '../../../src/indicators/quantMath.ts';
 import {
   buildMlFeatureInputs,
   computeChainlinkNativeFeatures,
@@ -475,10 +476,20 @@ export function computeSignals({
     ? recent3s.deltaPct / 100 : 0;
   const oracleDelta3s = computeOracleDeltaWindowRatio(spotTicks, now, 3_000).deltaRatio;
   const sigma1s = spotVolPerSecond(spotTicks);
-  const secsLeft = marketEndMs != null ? Math.max(0, (marketEndMs - now) / 1000) : Math.max(0, (timeLeftMin ?? 0) * 60);
-  const tEffSqrt = secsLeft > 0 ? Math.sqrt(twapVarianceSeconds(secsLeft)) : null;
-  const twapZ = (sigma1s != null && sigma1s > 0 && tEffSqrt != null && tEffSqrt > 0 && settlePrice != null && exactPtbVal != null)
-    ? (settlePrice - exactPtbVal) / (sigma1s * tEffSqrt) : null;
+  const rangeVol15m = computeGarmanKlassVol(klines1m);
+  const effectiveEndMs = marketEndMs ?? (timeLeftMin != null && Number.isFinite(timeLeftMin) ? now + timeLeftMin * 60_000 : null);
+  const twapPhys = twapPhysics({
+    settle: settlePrice,
+    settle30sAgo: null,
+    ptb: exactPtbVal,
+    spotTicks,
+    nowMs: now,
+    endMs: effectiveEndMs,
+    rangeVol15m,
+  });
+
+  const twapZ = twapPhys?.z ?? null;
+
   const v4Metrics = computeChainlinkNativeFeatures({
     binancePrice: lastPrice,
     binanceWindowOpen,
@@ -579,7 +590,10 @@ export function computeSignals({
   });
 
   // ── Ensemble edge (spread-aware) ──
-  const ensembleUp = mlResult.available ? mlResult.ensembleProbUp : timeAware.adjustedUp;
+  const useMlOnly = process.env.ENSEMBLE_ML_ONLY === 'true';
+  const ensembleUp = mlResult.available
+    ? (useMlOnly && Number.isFinite(mlResult.mlProbUp) ? mlResult.mlProbUp : mlResult.ensembleProbUp)
+    : timeAware.adjustedUp;
   const ensembleDown = 1 - ensembleUp;
 
   const edge = computeEdge({

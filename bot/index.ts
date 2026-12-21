@@ -52,8 +52,10 @@ import { forceDryRunEnv } from './src/trading/tradingMode.ts';
 import { initClobClient, verifyClobV2Readiness, cancelAllOrders, getOpenOrders, getUsdcBalance, updateConditionalApproval, stopClobHeartbeat } from './src/trading/clobClient.ts';
 import { GTD_MIN_LEAD_SEC, worstCaseLimitLeadSec } from './src/trading/orderConstraints.ts';
 import { initDataStreams, shutdownDataStreams, isDataStreamsConfigured } from './src/adapters/chainlinkDataStreams.ts';
-import { connect as connectBinanceWs, disconnect as disconnectBinanceWs, getPrice as getBinanceWsPrice, setOnBinanceTick } from './src/streams/binanceWs.ts';
-import { connect as connectCoinbaseWs, disconnect as disconnectCoinbaseWs } from './src/streams/coinbaseWs.ts';
+import { connect as connectBinanceWs, disconnect as disconnectBinanceWs, getPrice as getBinanceWsPrice, getRecentPriceWindow as getBinanceRecentPriceWindow, setOnBinanceTick } from './src/streams/binanceWs.ts';
+import { connect as connectCoinbaseWs, disconnect as disconnectCoinbaseWs, getPrice as getCoinbaseWsPrice } from './src/streams/coinbaseWs.ts';
+import { getDeribitIvSnapshot } from './src/adapters/deribitIv.ts';
+import { loadD1StationaryModel } from './src/ml/d1StationaryModel.ts';
 import { connectClobUserWs, disconnectClobUserWs } from './src/streams/clobUserWs.ts';
 import { connect as connectClobWs, disconnect as disconnectClobWs, setOnClobTick } from './src/streams/clobWs.ts';
 import { connect as connectPolyLiveWs, disconnect as disconnectPolyLiveWs, getPrice as getPolyLiveWsPrice } from './src/streams/polymarketLiveWs.ts';
@@ -246,6 +248,14 @@ async function main() {
     log.warn('ML model not loaded — running rule-based only');
   }
   initModelProfiles(mlOk ? getModelId() : null);
+
+  // 2a. Load stationary 1 Hz D1 model artifact (fail-open if absent; opt-in via D1_MODEL_ENABLED=true).
+  const d1Ok = loadD1StationaryModel();
+  if (d1Ok) {
+    log.info('D1 stationary 1 Hz model loaded (opt-in via D1_MODEL_ENABLED=true)');
+  } else {
+    log.debug('D1 stationary 1 Hz model artifact not found — fail-open');
+  }
 
   // 2b. Auto-archive previous strategy & reset paper bankroll to starting bankroll ($100)
   // whenever strategy-defining config/env/profile/model changed (opt-in via AUTO_ARCHIVE_ON_CONFIG_CHANGE=true).
@@ -452,14 +462,21 @@ async function main() {
   startMarketTape({
     getContext: () => {
       const ptb = getPriceToBeatForTape();
+      const btcNow = getBinanceWsPrice();
+      let cbNow: number | null = null;
+      let ivNow: number | null = null;
+      try { cbNow = getCoinbaseWsPrice(); } catch { cbNow = null; }
+      try { ivNow = getDeribitIvSnapshot(btcNow)?.dvolPct ?? null; } catch { ivNow = null; }
       return {
-        btc: getBinanceWsPrice(),
+        btc: btcNow,
         chainlink: getChainlinkWssPrice(),
         polyLive: getPolyLiveWsPrice(),
         ptb: ptb.value,
         ptbSource: ptb.source,
         twap: getLatestTwap()?.value ?? null,
         twapTs: getLatestTwap()?.ts ?? null,
+        cb: cbNow,
+        iv: ivNow,
       };
     },
   });
@@ -468,7 +485,16 @@ async function main() {
   await new Promise(r => setTimeout(r, 500));
 
   await pollOnce();
-  setOnBinanceTick(scheduleImmediatePoll);
+  setOnBinanceTick(() => {
+    if (process.env.D1_SHOCK_TAKER_ENABLED === 'true') {
+      const win3s = getBinanceRecentPriceWindow(3_000);
+      if (win3s.tickCount >= 2 && Math.abs(win3s.deltaPct) >= 0.04) {
+        scheduleImmediatePoll();
+        return;
+      }
+    }
+    scheduleImmediatePoll();
+  });
   setOnClobTick(scheduleImmediatePoll);
   const intervalId = setInterval(pollOnce, POLL_MS);
   // Exit non-zero if polls stop completing (alive but blind) so the supervisor

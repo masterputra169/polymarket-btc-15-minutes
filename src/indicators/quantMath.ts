@@ -135,21 +135,42 @@ export function sigmoid(x: number): number {
 // 5. Hurst Exponent (Formula 3.4)
 // ─────────────────────────────────────────────────────────────────────────────
 
+function anisLloydExpectedRS(tau: number): number {
+  let sum = 0;
+  for (let r = 1; r < tau; r++) {
+    sum += Math.sqrt((tau - r) / r);
+  }
+  return ((tau - 0.5) / tau) * Math.sqrt(2 / (Math.PI * tau)) * sum;
+}
+
 /**
- * Computes Hurst Exponent using Rescaled Range (R/S) analysis.
+ * Computes Hurst Exponent using Rescaled Range (R/S) analysis on log-returns
+ * with Anis-Lloyd (1976) finite-sample bias correction.
  * H < 0.45: Mean-Reverting
  * 0.45 <= H <= 0.55: Random Walk / Choppy
  * H > 0.55: Trending / Persistent Momentum
  *
  * @param prices - Series of prices (at least 24 points)
- * @returns Hurst Exponent in [0.01, 0.99] or null if insufficient data
+ * @returns Hurst Exponent in [0.05, 0.95] or null if insufficient data
  */
 export function computeHurstExponent(prices: readonly number[]): number | null {
   if (!prices || prices.length < 24) return null;
 
-  const N = prices.length;
-  // Select sub-period lengths (powers or divisors)
-  const subPeriods = [8, 12, 16, Math.floor(N / 2), N].filter((s, idx, arr) => s >= 8 && s <= N && arr.indexOf(s) === idx);
+  const returns: number[] = [];
+  for (let i = 1; i < prices.length; i++) {
+    const prev = prices[i - 1];
+    const curr = prices[i];
+    if (!Number.isFinite(prev) || !Number.isFinite(curr) || prev <= 0 || curr <= 0) continue;
+    returns.push(Math.log(curr / prev));
+  }
+
+  const N = returns.length;
+  if (N < 20) return null;
+
+  // Select log-spaced sub-period lengths covering [8, N]
+  const subPeriods = [8, 12, 16, 24, 32, 48, 64, 96, 128, Math.floor(N / 2), N]
+    .filter((s, idx, arr) => s >= 8 && s <= N && arr.indexOf(s) === idx)
+    .sort((a, b) => a - b);
   if (subPeriods.length < 3) return null;
 
   const logN: number[] = [];
@@ -163,7 +184,7 @@ export function computeHurstExponent(prices: readonly number[]): number | null {
     let validChunks = 0;
 
     for (let c = 0; c < numChunks; c++) {
-      const chunk = prices.slice(c * tau, (c + 1) * tau);
+      const chunk = returns.slice(c * tau, (c + 1) * tau);
       const mean = chunk.reduce((a, b) => a + b, 0) / tau;
 
       // Cumulative deviate
@@ -183,7 +204,7 @@ export function computeHurstExponent(prices: readonly number[]): number | null {
       const R = maxCum - minCum;
       const S = Math.sqrt(varSum / tau);
 
-      if (S > 1e-9 && R > 0) {
+      if (S > 1e-12 && R > 0) {
         rsSum += R / S;
         validChunks++;
       }
@@ -199,21 +220,126 @@ export function computeHurstExponent(prices: readonly number[]): number | null {
 
   // Linear regression of log(RS) on log(N)
   const meanX = logN.reduce((a, b) => a + b, 0) / logN.length;
+  const logERS = logN.map((lx) => Math.log(anisLloydExpectedRS(Math.round(Math.exp(lx)))));
   const meanY = logRS.reduce((a, b) => a + b, 0) / logRS.length;
+  const meanEY = logERS.reduce((a, b) => a + b, 0) / logERS.length;
 
   let num = 0;
+  let numE = 0;
   let den = 0;
   for (let i = 0; i < logN.length; i++) {
     const dx = logN[i] - meanX;
     num += dx * (logRS[i] - meanY);
+    numE += dx * (logERS[i] - meanEY);
     den += dx * dx;
   }
 
   if (den === 0) return 0.50;
-  const H = num / den;
+  const H = num / den - numE / den + 0.5;
 
-  // Bounded between 0.01 and 0.99
-  return Math.max(0.01, Math.min(0.99, H));
+  // Bounded between 0.05 and 0.95
+  return Math.max(0.05, Math.min(0.95, H));
+}
+
+export interface OhlcCandle {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+const GK_CO_COEFF = 2 * Math.LN2 - 1;
+const SQRT_15 = Math.sqrt(15);
+
+function isValidOhlc(c: OhlcCandle | null | undefined): c is OhlcCandle {
+  return Boolean(
+    c &&
+    Number.isFinite(c.open) && c.open > 0 &&
+    Number.isFinite(c.high) && c.high > 0 &&
+    Number.isFinite(c.low) && c.low > 0 &&
+    Number.isFinite(c.close) && c.close > 0 &&
+    c.high >= c.low,
+  );
+}
+
+/**
+ * Garman-Klass (1980) OHLC range volatility estimator (strictly causal).
+ * Returns 15-minute fractional volatility matching `computeRealizedVol().realizedVolPct`.
+ */
+export function computeGarmanKlassVol(
+  candles: readonly OhlcCandle[] | null | undefined,
+  lookback = 15,
+): number | null {
+  if (!candles || lookback < 2 || candles.length < lookback) return null;
+
+  const start = candles.length - lookback;
+  let sum = 0;
+  let valid = 0;
+  for (let i = start; i < candles.length; i++) {
+    const c = candles[i];
+    if (!isValidOhlc(c)) continue;
+    const hl = Math.log(c.high / c.low);
+    const co = Math.log(c.close / c.open);
+    sum += 0.5 * hl * hl - GK_CO_COEFF * co * co;
+    valid++;
+  }
+
+  if (valid < 2) return null;
+  const var1m = Math.max(0, sum / valid);
+  const vol15m = Math.sqrt(var1m) * SQRT_15;
+  return Number.isFinite(vol15m) ? vol15m : null;
+}
+
+/**
+ * Yang-Zhang (2000) drift-independent OHLC volatility estimator (strictly causal).
+ * Combines overnight/bar-gap, open-to-close, and Rogers-Satchell variance.
+ * Returns 15-minute fractional volatility matching `computeRealizedVol().realizedVolPct`.
+ */
+export function computeYangZhangVol(
+  candles: readonly OhlcCandle[] | null | undefined,
+  lookback = 15,
+): number | null {
+  if (!candles || lookback < 2 || candles.length < lookback + 1) return null;
+
+  const start = candles.length - lookback;
+  const o: number[] = [];
+  const c: number[] = [];
+  let rsSum = 0;
+
+  for (let i = start; i < candles.length; i++) {
+    const prev = candles[i - 1];
+    const curr = candles[i];
+    if (!isValidOhlc(prev) || !isValidOhlc(curr)) continue;
+    o.push(Math.log(curr.open / prev.close));
+    c.push(Math.log(curr.close / curr.open));
+    const hc = Math.log(curr.high / curr.close);
+    const ho = Math.log(curr.high / curr.open);
+    const lc = Math.log(curr.low / curr.close);
+    const lo = Math.log(curr.low / curr.open);
+    rsSum += hc * ho + lc * lo;
+  }
+
+  const n = o.length;
+  if (n < 2) return null;
+
+  const meanO = o.reduce((a, b) => a + b, 0) / n;
+  const meanC = c.reduce((a, b) => a + b, 0) / n;
+  let sumO2 = 0;
+  let sumC2 = 0;
+  for (let i = 0; i < n; i++) {
+    const do_ = o[i] - meanO;
+    const dc_ = c[i] - meanC;
+    sumO2 += do_ * do_;
+    sumC2 += dc_ * dc_;
+  }
+
+  const varO = sumO2 / (n - 1);
+  const varC = sumC2 / (n - 1);
+  const varRS = rsSum / n;
+  const k = 0.34 / (1.34 + (n + 1) / (n - 1));
+  const var1m = Math.max(0, varO + k * varC + (1 - k) * varRS);
+  const vol15m = Math.sqrt(var1m) * SQRT_15;
+  return Number.isFinite(vol15m) ? vol15m : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

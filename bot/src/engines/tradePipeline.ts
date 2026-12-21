@@ -1373,7 +1373,8 @@ export async function executeDirectionalTrade({
     const betBook = betSide === 'UP' ? orderbookUp : orderbookDown;
     const limCfg = getEffectiveLimitOrderConfig();
     const elapsedMin = timeLeftMin != null ? Math.max(0, 15 - timeLeftMin) : null;
-    const liveRoute = (limCfg?.enabled && limCfg?.dryRunMakerSim !== false && elapsedMin != null)
+    const directionalMakerDisabled = process.env.DISABLE_DIRECTIONAL_MAKER === 'true';
+    const liveRoute = (!directionalMakerDisabled && limCfg?.enabled && limCfg?.dryRunMakerSim !== false && elapsedMin != null)
       ? routeOrder({
         bestAsk: betBook?.bestAsk ?? betMarketPrice,
         mlConf: mlResult.available ? mlResult.mlConfidence : null,
@@ -1387,7 +1388,7 @@ export async function executeDirectionalTrade({
         atrRatio: atr?.atrRatio ?? null,
         netEdge: edge?.bestEdge ?? null,
       })
-      : { route: 'FOK', reason: 'maker_sim_off' };
+      : { route: 'FOK', reason: directionalMakerDisabled ? 'directional_maker_disabled' : 'maker_sim_off' };
     const makerSimOn = liveRoute.route === 'LIMIT';
     const joinPx = makerSimOn
       ? makerJoinPrice(betBook?.bestBid ?? null, betBook?.bestAsk ?? betMarketPrice, limCfg.minEntryPrice ?? 0.50)

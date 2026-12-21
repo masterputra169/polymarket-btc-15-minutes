@@ -65,6 +65,8 @@ import {
 import { getTwapAt, getLatestTwap, getTwapTicksBetween, requestTwapReplay, getTwapFeedHealth } from './streams/chainlinkTwap.ts';
 import { buildPriceChartSnapshot, type PriceChartSnapshot } from './engines/priceChartSnapshot.ts';
 import { getOrderFlowFeatures } from './engines/orderFlowFeatures.ts';
+import { predictD1Live, isD1ModelLoaded, type D1Prediction } from './ml/d1StationaryModel.ts';
+import { evaluateShockTrigger, type ShockTriggerDecision } from './engines/shockTrigger.ts';
 import { decidePtb, isExactPtbSource } from './engines/ptbSources.ts';
 import { resolveExactPtb } from './engines/ptbResolver.ts';
 import { fetchTwapWindowPrice } from './adapters/twapWindowPrice.ts';
@@ -2190,6 +2192,55 @@ export async function pollOnce() {
       }
     }
 
+    // ── 6c. Opt-in Stationary 1 Hz D1 Model & Sub-Second Shock Taker Evaluator ──
+    let d1Pred: D1Prediction | null = null;
+    let d1Shock: ShockTriggerDecision | null = null;
+    if (process.env.D1_MODEL_ENABLED === 'true' && isD1ModelLoaded()) {
+      try {
+        const secsInto = timeLeftMin != null ? Math.max(0, 900 - timeLeftMin * 60) : 0;
+        const bookQuoteMs = getLastBookQuoteMs();
+        const bookAgeMs = bookQuoteMs > 0 ? Math.max(0, now - bookQuoteMs) : null;
+        d1Pred = predictD1Live({
+          nowMs: now,
+          slug: marketSlug || '',
+          secsInto,
+          btcPrice: lastPrice,
+          oraclePrice: getPolyLivePrice() || getChainlinkWssPrice(),
+          exactPtb: isExactPtbNow ? priceToBeat.value : null,
+          orderbookUp,
+          orderbookDown,
+          bookAgeMs,
+          recentTrades: getClobRecentTrades(),
+        });
+        if (d1Pred != null) {
+          ensembleUp = d1Pred.probUp;
+          ensembleDown = 1 - d1Pred.probUp;
+          edge = computeEdge({
+            modelUp: ensembleUp,
+            modelDown: ensembleDown,
+            marketYes: marketUp,
+            marketNo: marketDown,
+            orderbookUp,
+            orderbookDown,
+          });
+          if (process.env.D1_SHOCK_TAKER_ENABLED === 'true') {
+            d1Shock = evaluateShockTrigger({
+              probUp: d1Pred.probUp,
+              upAsk: orderbookUp?.bestAsk ?? marketUp ?? null,
+              dnAsk: orderbookDown?.bestAsk ?? marketDown ?? null,
+              upAskSize: orderbookUp?.askSize ?? null,
+              dnAskSize: orderbookDown?.askSize ?? null,
+              btcRet3sBps: d1Pred.btcRet3sBps ?? 0,
+              takerFeeRate: ACTIVE_ASSET_PROFILE.code === 'BTC' ? 0.05 : 0.01,
+            });
+          }
+        }
+      } catch {
+        d1Pred = null;
+        d1Shock = null;
+      }
+    }
+
     // ── 7. Decision ──
     const rec: ReturnType<typeof decide> & { strength?: string; edge?: number } = decide({
       remainingMinutes: timeLeftMin,
@@ -2347,10 +2398,11 @@ export async function pollOnce() {
     // Places GTD limit orders at 55-62¢ during first 0:30-3:00 of market.
     // Monitors fill status; cancels on signal flip or 10 min timeout → FOK fallback.
     let limitOrderBlocksFOK = false;
-    let smartRouteFOK = false;
+    let smartRouteFOK = Boolean(d1Shock?.fire);
+    const directionalMakerDisabled = process.env.DISABLE_DIRECTIONAL_MAKER === 'true' || Boolean(d1Shock?.fire);
     const effLimitCfg = getEffectiveLimitOrderConfig();
     const effRouterCfg = getEffectiveOrderRouterConfig();
-    if (effLimitCfg.enabled && !BOT_CONFIG.dryRun && !settlementPending) {
+    if (effLimitCfg.enabled && !directionalMakerDisabled && !BOT_CONFIG.dryRun && !settlementPending) {
       const limitActive = isLimitOrderActive();
       // Compute elapsed minutes since market opened (15 min markets)
       const elapsedMin = timeLeftMin != null ? Math.max(0, 15 - timeLeftMin) : null;

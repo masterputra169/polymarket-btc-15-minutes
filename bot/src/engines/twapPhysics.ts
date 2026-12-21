@@ -194,6 +194,8 @@ export interface TwapPhysics {
   zFatTail?: number | null;
   /** Heavy-tailed Student-t (df=3) P(UP) telemetry at raw z (record-only). */
   pStudentT?: number | null;
+  /** Range-derived (Garman-Klass / Yang-Zhang) per-second volatility ($/sec) if supplied. */
+  sigmaRange?: number | null;
 }
 
 export const TWAP_TAIL_INFLATE = 1.4;
@@ -208,12 +210,22 @@ export function twapPhysics(input: {
   endMs: number | null;
   ivSigmaPerSec?: number | null;
   dvolPct?: number | null;
+  /** Optional 15-minute fractional range vol (Garman-Klass / Yang-Zhang) to sharpen sigmaPerSec. */
+  rangeVol15m?: number | null;
 }): TwapPhysics | null {
   const { settle, ptb, endMs } = input;
   if (settle == null || ptb == null || endMs == null || !(ptb > 0)) return null;
   const left = (endMs - input.nowMs) / 1000;
   if (!(left > 0) || left > 900) return null;
-  const sigma = spotVolPerSecond(input.spotTicks);
+  const sigmaTick = spotVolPerSecond(input.spotTicks);
+  const sigmaRange =
+    input.rangeVol15m != null && Number.isFinite(input.rangeVol15m) && input.rangeVol15m > 0 && settle > 0
+      ? (input.rangeVol15m * settle) / 30 // sqrt(900s) = 30
+      : null;
+  const sigma =
+    sigmaTick != null && sigmaTick > 0
+      ? (sigmaRange != null ? 0.5 * sigmaTick + 0.5 * sigmaRange : sigmaTick)
+      : sigmaRange;
   if (sigma == null || !(sigma > 0)) return null;
   const tEffSqrt = Math.sqrt(twapVarianceSeconds(left));
   const sd = sigma * tEffSqrt;
@@ -249,5 +261,6 @@ export function twapPhysics(input: {
     pFatTail,
     zFatTail,
     pStudentT: studentTCdf(z, TWAP_STUDENT_DF),
+    sigmaRange,
   };
 }

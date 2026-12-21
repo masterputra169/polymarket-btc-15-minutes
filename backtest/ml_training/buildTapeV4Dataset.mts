@@ -267,7 +267,7 @@ class TrailingTapeBuffers {
     }
     if (typeof s.btc === 'number' && Number.isFinite(s.btc) && s.btc > 0) {
       this.btcTicks.push({ ts: t, value: s.btc });
-      const cutBtc = t - 20_000;
+      const cutBtc = t - 65_000;
       while (this.btcTicks.length && this.btcTicks[0].ts < cutBtc) this.btcTicks.shift();
     }
     if (bookMid != null) {
@@ -552,8 +552,8 @@ async function main() {
         if (secsIntoRaw < targetSec || secsIntoRaw > targetSec + 5) continue;
         if (!upTop || !dnTop || typeof line.btc !== 'number' || oracleNow == null) continue;
 
-        const targetMs = (sTs + targetSec) * 1000;
-        const binanceCandleCloseTarget = sTs * 1000 + (Math.min(targetSec, 840) - 60) * 1000;
+        const closedBarSec = Math.floor(targetSec / 60) * 60;
+        const binanceCandleCloseTarget = sTs * 1000 + (closedBarSec - 60) * 1000;
         let idx = curCandIdxMap.get(targetSec);
         if (idx === undefined) {
           idx = byOpen.get(binanceCandleCloseTarget);
@@ -561,11 +561,47 @@ async function main() {
           curCandIdxMap.set(targetSec, idx);
         }
         if (idx < CANDLES_1M - 1) continue;
-        const slice = candles.slice(idx - CANDLES_1M + 1, idx + 1);
+        let slice: HistoricalCandle[];
+        if (targetSec > closedBarSec) {
+          // Causal forming 1m candle for intra-minute grid points (e.g. 855/870/885s) — never peeks past line.t
+          const formingOpenMs = sTs * 1000 + closedBarSec * 1000;
+          const prevClosed = candles[idx];
+          let open = candles[idx + 1]?.openTime === formingOpenMs ? candles[idx + 1].open : prevClosed.close;
+          let high = open;
+          let low = open;
+          let close = line.btc;
+          let sawTick = false;
+          for (const pt of buffers.btcTicks) {
+            if (pt.ts < formingOpenMs || pt.ts > line.t) continue;
+            if (!sawTick && candles[idx + 1]?.openTime !== formingOpenMs) {
+              open = pt.value;
+              high = pt.value;
+              low = pt.value;
+            }
+            sawTick = true;
+            if (pt.value > high) high = pt.value;
+            if (pt.value < low) low = pt.value;
+            close = pt.value;
+          }
+          if (line.btc > high) high = line.btc;
+          if (line.btc < low) low = line.btc;
+          const forming: HistoricalCandle = {
+            openTime: formingOpenMs,
+            open,
+            high,
+            low,
+            close,
+            volume: 0,
+            takerBuyVolume: 0,
+          };
+          slice = [...candles.slice(idx - CANDLES_1M + 2, idx + 1), forming];
+        } else {
+          slice = candles.slice(idx - CANDLES_1M + 1, idx + 1);
+        }
         if (slice[slice.length - 1].openTime - slice[0].openTime !== (CANDLES_1M - 1) * MIN_MS) continue;
 
-        const windowOpenCandleIdx = idx - Math.round(Math.min(targetSec, 840) / 60) + 1;
-        if (windowOpenCandleIdx < 0 || candles[windowOpenCandleIdx]?.openTime !== sTs * 1000) continue;
+        const windowOpenCandleIdx = byOpen.get(sTs * 1000);
+        if (windowOpenCandleIdx === undefined || candles[windowOpenCandleIdx]?.openTime !== sTs * 1000) continue;
         const binanceWindowOpen = candles[windowOpenCandleIdx].open;
 
         const officialPtb = officialPtbs[slug];

@@ -149,15 +149,17 @@ export function extractLiveFeaturesInPlace({
   featureBuf[1]  = (rsi ?? 50) / 100;
   featureBuf[2]  = rsiSlope ?? 0;
 
+  const priceNorm = S.BASE_FEATURES >= 63 && S.featurePipeline >= 4 && price > 0 ? price : 1;
+
   // MACD
   if (!macd || (macd.hist == null && macd.line == null)) fallbackCount++;
-  featureBuf[3]  = macd?.hist ?? 0;
-  featureBuf[4]  = macd?.line ?? 0;
+  featureBuf[3]  = (macd?.hist ?? 0) / priceNorm;
+  featureBuf[4]  = (macd?.line ?? 0) / priceNorm;
 
   // VWAP
   if (!vwap) fallbackCount++;
   featureBuf[5]  = vwap ? (price - vwap) / vwap : 0;
-  featureBuf[6]  = vwapSlope ?? 0;
+  featureBuf[6]  = (vwapSlope ?? 0) / priceNorm;
 
   // Heiken Ashi
   if (!heikenColor) fallbackCount++;
@@ -265,11 +267,11 @@ export function extractLiveFeaturesInPlace({
     const buy300 = volDeltaBuyRatio300s ?? volDeltaBuyRatio ?? 0.5;
     const buy60 = volDeltaBuyRatio60s ?? buy300;
     const hurst = hurstExponent ?? 0.5;
-    const rvol = realizedVolPct ?? 0.15;
+    const rvol = realizedVolPct ?? 0.0015;
     featureBuf[54] = Math.max(0, Math.min(1, Number.isFinite(buy300) ? buy300 : 0.5));
     featureBuf[55] = Math.max(0, Math.min(1, Number.isFinite(buy60) ? buy60 : 0.5));
     featureBuf[56] = Math.max(0, Math.min(1, Number.isFinite(hurst) ? hurst : 0.5));
-    featureBuf[57] = Math.max(0, Math.min(1, (Number.isFinite(rvol) ? rvol : 0.15) / 0.5));
+    featureBuf[57] = Math.max(0, Math.min(1, (Number.isFinite(rvol) ? rvol : 0.0015) / 0.5));
   }
 
   // [54-58] Smart money features — legacy v9a (59 base features, pipeline < 4)

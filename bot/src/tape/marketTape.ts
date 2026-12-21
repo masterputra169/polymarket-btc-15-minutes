@@ -75,6 +75,10 @@ export interface TapeContext {
   /** Latest Chainlink 60 s TWAP tick (what the market settles on), and its own timestamp. */
   twap?: number | null;
   twapTs?: number | null;
+  /** Optional Coinbase USD spot mid-price (coinbaseWs.ts). */
+  cb?: number | null;
+  /** Optional Deribit annualized DVOL percentage (deribitIv.ts). */
+  iv?: number | null;
 }
 
 export interface TapeMarket {
@@ -266,12 +270,14 @@ function sample(): void {
     const { socket, cfg } = state;
     const ctx = state.getContext();
     const ok = socket.live && socket.up.valid && socket.down.valid;
-    const line: SnapshotLine = {
+    const line: SnapshotLine & { cb?: number | null; iv?: number | null } = {
       k: 's', t: now, m: state.market?.slug ?? null, ok: ok ? 1 : 0,
       btc: round(ctx.btc, 2), cl: round(ctx.chainlink, 2), pl: round(ctx.polyLive, 2),
       ptb: round(ctx.ptb, 2), ps: ctx.ptbSource,
     };
     if (ctx.twap != null) { line.tw = round(ctx.twap, 4); line.twt = ctx.twapTs ?? null; }
+    if (ctx.cb != null && Number.isFinite(ctx.cb)) { line.cb = round(ctx.cb, 4); }
+    if (ctx.iv != null && Number.isFinite(ctx.iv)) { line.iv = round(ctx.iv, 2); }
     if (socket.up.valid) { line.u = socket.up.top(cfg.depth); line.ua = now - socket.up.updatedMs; }
     if (socket.down.valid) { line.d = socket.down.top(cfg.depth); line.da = now - socket.down.updatedMs; }
     state.writer.push(line);

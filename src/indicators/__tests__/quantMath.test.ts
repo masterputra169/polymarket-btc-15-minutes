@@ -96,12 +96,20 @@ describe('QuantMath Engine', () => {
 
   describe('computeHurstExponent (Formula 3.4)', () => {
     test('detects strong persistent trend (H > 0.55)', () => {
-      // Geometric random walk with strong positive drift and noise
+      // Positively autocorrelated AR(1) log-returns (true persistent momentum)
       const trendPrices: number[] = [100];
       let p = 100;
-      for (let i = 1; i < 64; i++) {
-        const shock = (i % 3 === 0 ? 0.002 : 0.006);
-        p *= (1 + shock);
+      let r = 0.002;
+      let s = 777 >>> 0;
+      const nextRand = () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5;
+      };
+      for (let i = 1; i < 128; i++) {
+        r = 0.8 * r + nextRand() * 0.004;
+        p *= Math.exp(r);
         trendPrices.push(p);
       }
       const H = computeHurstExponent(trendPrices);
