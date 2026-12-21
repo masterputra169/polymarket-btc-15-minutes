@@ -457,3 +457,140 @@ export class KinematicKalmanTracker {
     };
   }
 }
+
+/**
+ * Compute the 1-second step-held 60s TWAP ending at `endMs - windowOffsetMs`
+ * from timestamped spot ticks (rejecting >6-MAD spike ticks).
+ * Returns null if fewer than `minTicks` valid ticks cover the window.
+ */
+export function computeWindowTwap60(
+  ticks: readonly Tick[],
+  endMs: number,
+  windowOffsetMs = 0,
+  minTicks = 25,
+): number | null {
+  if (!Number.isFinite(endMs) || endMs <= 0 || ticks.length < minTicks) return null;
+  const offset = Number.isFinite(windowOffsetMs) && windowOffsetMs > 0 ? windowOffsetMs : 0;
+  const twapEnd = endMs - offset;
+  const twapStart = twapEnd - TWAP_WINDOW_MS;
+
+  const raw = ticks
+    .filter(t => t.ts >= twapStart - 5_000 && t.ts <= twapEnd && Number.isFinite(t.value) && t.value > 0)
+    .sort((a, b) => a.ts - b.ts);
+  if (raw.length < minTicks) return null;
+
+  const vals = raw.map(t => t.value);
+  const clean = raw.filter(t => !isBadTick(t.value, vals, 6.0));
+  const inWindow = clean.filter(t => t.ts >= twapStart && t.ts <= twapEnd);
+  if (inWindow.length < minTicks) return null;
+
+  let held: number | null = null;
+  let j = 0;
+  let sum = 0;
+  let count = 0;
+  for (let s = twapStart + 1_000; s <= twapEnd; s += 1_000) {
+    while (j < clean.length && clean[j].ts <= s) held = clean[j++].value;
+    if (held != null) {
+      sum += held;
+      count++;
+    }
+  }
+  return count >= minTicks ? sum / count : null;
+}
+
+/**
+ * Boundary-anchor offset calibrator (`Pyth USD -> Chainlink USD`).
+ *
+ * Every 15m window open, Polymarket's `polymarket_twap_api` gives the exact official
+ * Chainlink 60s TWAP (`exactPtb`). Comparing it against our 1 Hz Pyth 60s TWAP over
+ * the identical 60s window yields a direct, zero-cost measurement of `Pyth - Chainlink`.
+ * Uses a rolling median (last `maxSamples` boundaries) with a proportional relative cap
+ * (`maxRelOffset`, default 0.25% = 25 bps) so it scales identically across BTC, ETH, SOL.
+ */
+export class AnchorOffsetTracker {
+  private readonly samples: number[] = [];
+  private readonly maxSamples: number;
+  private readonly maxRelOffset: number;
+  private lastSlug: string | null = null;
+
+  constructor(maxSamples = 8, maxRelOffset = 0.0025) {
+    this.maxSamples = maxSamples;
+    this.maxRelOffset = maxRelOffset;
+  }
+
+  observeBoundary(input: {
+    slug: string;
+    windowStartMs: number;
+    exactPtb: number;
+    spotTicks: readonly Tick[];
+    windowOffsetMs?: number;
+  }): number | null {
+    const { slug, windowStartMs, exactPtb, spotTicks, windowOffsetMs = 2_000 } = input;
+    if (!slug || slug === this.lastSlug) return null;
+    if (!Number.isFinite(exactPtb) || exactPtb <= 0) return null;
+    const spotTwap = computeWindowTwap60(spotTicks, windowStartMs, windowOffsetMs, 25);
+    if (spotTwap == null) return null;
+
+    const offset = spotTwap - exactPtb;
+    if (!Number.isFinite(offset) || Math.abs(offset) / exactPtb > this.maxRelOffset) {
+      return null;
+    }
+
+    this.lastSlug = slug;
+    this.samples.push(offset);
+    if (this.samples.length > this.maxSamples) this.samples.shift();
+    return offset;
+  }
+
+  getOffset(): number {
+    if (this.samples.length === 0) return 0;
+    const sorted = this.samples.slice().sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+  }
+
+  getSamples(): number {
+    return this.samples.length;
+  }
+}
+
+/** Shift spot ticks by `-offset` (no-op fast path when offset === 0). */
+export function shiftSpotTicks(ticks: readonly Tick[], offset: number): Tick[] {
+  if (!Number.isFinite(offset) || offset === 0) return ticks as Tick[];
+  return ticks.map(t => ({ ts: t.ts, value: t.value - offset }));
+}
+
+/**
+ * Build a rolling 60s synthetic TWAP curve from 1 Hz spot ticks (1 point / 5s)
+ * when native PolyBolt Chainlink TWAP is unavailable (e.g., 4010/4012 pause).
+ */
+export function computeRollingSyntheticTwapTicks(
+  spotTicks: readonly Tick[],
+  startMs: number,
+  endMs: number,
+  stepMs = 5_000,
+): Tick[] {
+  if (spotTicks.length < 10 || endMs <= startMs) return [];
+  const sorted = [...spotTicks].filter(t => Number.isFinite(t.value) && t.value > 0).sort((a, b) => a.ts - b.ts);
+  if (sorted.length < 10) return [];
+  const out: Tick[] = [];
+  let left = 0;
+  let right = 0;
+  let sum = 0;
+  for (let t = startMs; t <= endMs; t += stepMs) {
+    while (right < sorted.length && sorted[right].ts <= t) {
+      sum += sorted[right].value;
+      right++;
+    }
+    const winStart = t - TWAP_WINDOW_MS;
+    while (left < right && sorted[left].ts < winStart) {
+      sum -= sorted[left].value;
+      left++;
+    }
+    const cnt = right - left;
+    if (cnt >= 5) {
+      out.push({ ts: t, value: sum / cnt });
+    }
+  }
+  return out;
+}

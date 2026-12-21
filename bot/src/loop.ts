@@ -62,6 +62,7 @@ import {
   isConnected as isPolyLiveConnected,
   getLastUpdate as getPolyLiveLastUpdate,
   getSpotTicksBetween,
+  getPolyBoltSpotHealth,
 } from './streams/polymarketLiveWs.ts';
 import { getTwapAt, getLatestTwap, getTwapTicksBetween, requestTwapReplay, getTwapFeedHealth } from './streams/chainlinkTwap.ts';
 import { buildPriceChartSnapshot, type PriceChartSnapshot } from './engines/priceChartSnapshot.ts';
@@ -72,7 +73,16 @@ import { decidePtb, isExactPtbSource } from './engines/ptbSources.ts';
 import { resolveExactPtb } from './engines/ptbResolver.ts';
 import { fetchTwapWindowPrice } from './adapters/twapWindowPrice.ts';
 import { refreshDeribitIv, getDeribitIvSnapshot } from './adapters/deribitIv.ts';
-import { estimateSettlePrice, BasisTracker, ChainlinkNowcastTracker, KinematicKalmanTracker } from './engines/settlePrice.ts';
+import {
+  estimateSettlePrice,
+  BasisTracker,
+  ChainlinkNowcastTracker,
+  KinematicKalmanTracker,
+  AnchorOffsetTracker,
+  computeWindowTwap60,
+  shiftSpotTicks,
+  computeRollingSyntheticTwapTicks,
+} from './engines/settlePrice.ts';
 import { computeGarch11Vol } from '../../src/engines/volatility.ts';
 import { twapPhysics, SettleHistory, lateTwapLogitBlend } from './engines/twapPhysics.ts';
 import { scheduleOfficialPtbCheck } from './monitoring/ptbVerifier.ts';
@@ -461,6 +471,7 @@ const settleHistory = new SettleHistory(120_000);
 const basisTracker = new BasisTracker(0.15, 10, 21);
 const kinematicKalman = new KinematicKalmanTracker();
 const chainlinkNowcastTracker = new ChainlinkNowcastTracker();
+const pythAnchorOffset = new AnchorOffsetTracker();
 
 let cachedKlines5mKey = '';
 let cachedKlines5m: ReturnType<typeof aggregate5m> | null = null;
@@ -1503,10 +1514,41 @@ export async function pollOnce() {
     // What BTC is compared with the price to beat by: a Chainlink-based estimate of
     // the settlement TWAP (engines/settlePrice.ts). Binance ran ~$24 above Chainlink
     // on the 2026-09 tape, so Binance − PTB read every window as more bullish than it was.
+    const polySpotIsPyth = getPolyBoltSpotHealth()?.provider === 'pyth';
+    if (
+      polySpotIsPyth &&
+      marketSlug &&
+      priceToBeat.slug === marketSlug &&
+      isExactPtbSource(priceToBeat.source) &&
+      priceToBeat.value != null &&
+      priceToBeat.value > 0 &&
+      currentMarketEndMs != null
+    ) {
+      const windowStartMs = currentMarketEndMs - (CONFIG.candleWindowMinutes || 15) * 60_000;
+      const obsOffset = pythAnchorOffset.observeBoundary({
+        slug: marketSlug,
+        windowStartMs,
+        exactPtb: priceToBeat.value,
+        spotTicks: getSpotTicksBetween(windowStartMs - 65_000, windowStartMs + 2_000),
+        windowOffsetMs: 2_000,
+      });
+      if (obsOffset != null) {
+        log.info(
+          `[AnchorCalib] Pyth→Chainlink offset on ${marketSlug}: ` +
+          `${obsOffset >= 0 ? '+' : ''}${obsOffset.toFixed(4)} ` +
+          `(median=${pythAnchorOffset.getOffset().toFixed(4)}, n=${pythAnchorOffset.getSamples()})`,
+        );
+      }
+    }
+    const pythOffset = polySpotIsPyth ? pythAnchorOffset.getOffset() : 0;
+    const getCalibratedSpotTicks = (fromMs: number, toMs: number) =>
+      shiftSpotTicks(getSpotTicksBetween(fromMs, toMs), pythOffset);
+
     const polyLiveUpdateMs = getPolyLiveLastUpdate();
-    const polyLiveFresh = polyLiveUpdateMs && Date.now() - polyLiveUpdateMs < 10_000
+    const polyLiveRaw = polyLiveUpdateMs && Date.now() - polyLiveUpdateMs < 10_000
       ? getPolyLivePrice()
       : null;
+    const polyLiveFresh = polyLiveRaw != null ? (polyLiveRaw - pythOffset) : null;
     const clWssUpdateMs = getChainlinkWssLastUpdate();
     const clWssFresh = isChainlinkWssConnected() && clWssUpdateMs && Date.now() - clWssUpdateMs < 15_000
       ? getChainlinkWssPrice()
@@ -1530,7 +1572,7 @@ export async function pollOnce() {
     );
     const settle = estimateSettlePrice({
       nowMs: now, endMs: currentMarketEndMs, spot: clSpot,
-      spotTicks: currentMarketEndMs ? getSpotTicksBetween(currentMarketEndMs - 63_000, now) : [],
+      spotTicks: currentMarketEndMs ? getCalibratedSpotTicks(currentMarketEndMs - 63_000, now) : [],
       binance: lastPrice, basis: basisTracker.get(),
       windowOffsetMs: 2_000,
     });
@@ -1550,9 +1592,9 @@ export async function pollOnce() {
       candleWindowMinutes: CONFIG.candleWindowMinutes,
       getMLPrediction, fundingRate,
       smartFlowSignal: smartFlowSignalForML,
-      oraclePrice: getPolyLivePrice() || getChainlinkWssPrice(),
+      oraclePrice: polyLiveFresh ?? getChainlinkWssPrice(),
       featurePipeline: getFeaturePipeline(),
-      spotTicks: getSpotTicksBetween(now - 121_000, now),
+      spotTicks: getCalibratedSpotTicks(now - 121_000, now),
       marketEndMs: currentMarketEndMs,
     });
 
@@ -2151,8 +2193,8 @@ export async function pollOnce() {
     try {
       if (isExactPtbNow) {
         const nowP = Date.now();
-        const ticksShort = getSpotTicksBetween(nowP - 121_000, nowP);
-        const ticksLong = getSpotTicksBetween(nowP - 900_000, nowP);
+        const ticksShort = getCalibratedSpotTicks(nowP - 121_000, nowP);
+        const ticksLong = getCalibratedSpotTicks(nowP - 900_000, nowP);
         const settle30 = settleHistory.at(nowP - 30_000);
         phys = twapPhysics({
           settle: settle.price, settle30sAgo: settle30,
@@ -2207,7 +2249,7 @@ export async function pollOnce() {
           slug: marketSlug || '',
           secsInto,
           btcPrice: lastPrice,
-          oraclePrice: getPolyLivePrice() || getChainlinkWssPrice(),
+          oraclePrice: polyLiveFresh ?? getChainlinkWssPrice(),
           exactPtb: isExactPtbNow ? priceToBeat.value : null,
           orderbookUp,
           orderbookDown,
@@ -3325,7 +3367,9 @@ export async function pollOnce() {
 
       const usdcBalData = getUsdcBalanceData();
 
-      const twapNowValue = getLatestTwap()?.value ?? null;
+      const nativeTwapNow = getLatestTwap()?.value ?? null;
+      const chartNowMs = Date.now();
+      const twapNowValue = nativeTwapNow ?? computeWindowTwap60(getCalibratedSpotTicks(chartNowMs - 65_000, chartNowMs), chartNowMs, 0, 10);
       const openChartPos = getCurrentPosition();
       const chartPosKey = openChartPos && !openChartPos.settled
         ? `${openChartPos.marketSlug ?? ''}:${openChartPos.enteredAt ?? ''}`
@@ -3333,7 +3377,6 @@ export async function pollOnce() {
       const chartEndMs = settlementMs ?? currentMarketEndMs;
       const chartWindowMs = (CONFIG.candleWindowMinutes || 15) * 60_000;
       const chartStartMs = chartEndMs != null ? chartEndMs - chartWindowMs : null;
-      const chartNowMs = Date.now();
       if (
         !cachedPriceChart ||
         marketSlug !== cachedPriceChartSlug ||
@@ -3343,6 +3386,13 @@ export async function pollOnce() {
         cachedPriceChartSlug = marketSlug;
         cachedPriceChartPosKey = chartPosKey;
         cachedPriceChartAt = chartNowMs;
+        const chartSpotTicks = chartStartMs != null ? getCalibratedSpotTicks(chartStartMs, chartNowMs) : [];
+        const nativeTwapTicks = chartStartMs != null ? getTwapTicksBetween(chartStartMs, chartNowMs) : [];
+        const chartTwapTicks = nativeTwapTicks.length > 0
+          ? nativeTwapTicks
+          : (chartStartMs != null
+            ? computeRollingSyntheticTwapTicks(getCalibratedSpotTicks(chartStartMs - 65_000, chartNowMs), chartStartMs, chartNowMs)
+            : []);
         cachedPriceChart = buildPriceChartSnapshot({
           slug: marketSlug,
           startMs: chartStartMs,
@@ -3351,8 +3401,8 @@ export async function pollOnce() {
           ptb: priceToBeat.value,
           ptbExact: isExactPtbSource(priceToBeat.source),
           ptbSource: priceToBeat.source,
-          spotTicks: chartStartMs != null ? getSpotTicksBetween(chartStartMs, chartNowMs) : [],
-          twapTicks: chartStartMs != null ? getTwapTicksBetween(chartStartMs, chartNowMs) : [],
+          spotTicks: chartSpotTicks,
+          twapTicks: chartTwapTicks,
           liveSpot: clSpot ?? chainlinkResolved.price ?? settlePrice ?? null,
           liveTwap: twapNowValue,
           position: openChartPos,

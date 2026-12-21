@@ -4,7 +4,17 @@
  * the settlement TWAP that is already written.
  */
 import { describe, test, expect } from 'vitest';
-import { estimateSettlePrice, BasisTracker, ChainlinkNowcastTracker, computeCrossFeedMetrics, TWAP_WINDOW_MS } from '../settlePrice.ts';
+import {
+  estimateSettlePrice,
+  BasisTracker,
+  ChainlinkNowcastTracker,
+  computeCrossFeedMetrics,
+  AnchorOffsetTracker,
+  computeWindowTwap60,
+  shiftSpotTicks,
+  computeRollingSyntheticTwapTicks,
+  TWAP_WINDOW_MS,
+} from '../settlePrice.ts';
 
 const END = 1790352900000;
 const secs = (from: number, n: number, value: (i: number) => number) =>
@@ -149,5 +159,46 @@ describe('ChainlinkNowcastTracker and [b-62, b-2) window offset', () => {
       nowMs: END + 100, endMs: END, spot: 90_000, spotTicks: ticks, binance: null, basis: null, windowOffsetMs: 2_000,
     });
     expect(r.price).toBeCloseTo(84_020, 6);
+  });
+});
+
+describe('AnchorOffsetTracker (Pyth -> Chainlink boundary calibration) & synthetic TWAP', () => {
+  test('calibrates Pyth-Chainlink offset on 15m boundary, deduplicates per slug, and stays robust via median', () => {
+    const tracker = new AnchorOffsetTracker(5, 0.0025);
+    expect(tracker.getOffset()).toBe(0);
+
+    // Boundary 1: Pyth 60s TWAP = 45,003.0 vs Chainlink exactPtb = 45,000.0 -> +$3.0
+    const ticks1 = secs(END - 62_000 + 1000, 60, () => 45_003);
+    expect(tracker.observeBoundary({ slug: 'btc-1', windowStartMs: END, exactPtb: 45_000, spotTicks: ticks1 })).toBeCloseTo(3, 4);
+    // Same slug repeated -> ignored
+    expect(tracker.observeBoundary({ slug: 'btc-1', windowStartMs: END, exactPtb: 45_000, spotTicks: ticks1 })).toBeNull();
+    expect(tracker.getSamples()).toBe(1);
+    expect(tracker.getOffset()).toBeCloseTo(3, 4);
+
+    // Boundary 2 (+$2.0) and Boundary 3 (+$2.5)
+    expect(tracker.observeBoundary({ slug: 'btc-2', windowStartMs: END, exactPtb: 45_000, spotTicks: secs(END - 62_000 + 1000, 60, () => 45_002) })).toBeCloseTo(2, 4);
+    expect(tracker.observeBoundary({ slug: 'btc-3', windowStartMs: END, exactPtb: 45_000, spotTicks: secs(END - 62_000 + 1000, 60, () => 45_002.5) })).toBeCloseTo(2.5, 4);
+    expect(tracker.getOffset()).toBeCloseTo(2.5, 4);
+
+    // Absurd glitch (>0.25% = >$112.5 on $45k): rejected proportionally
+    expect(tracker.observeBoundary({ slug: 'btc-bad', windowStartMs: END, exactPtb: 45_000, spotTicks: secs(END - 62_000 + 1000, 60, () => 45_300) })).toBeNull();
+    expect(tracker.getSamples()).toBe(3);
+
+    // Multi-asset proportionality: SOL @ $57 -> +$0.03 offset accepted, +$0.50 (>0.25%) rejected
+    const solTracker = new AnchorOffsetTracker(5, 0.0025);
+    expect(solTracker.observeBoundary({ slug: 'sol-1', windowStartMs: END, exactPtb: 57.0, spotTicks: secs(END - 62_000 + 1000, 60, () => 57.03) })).toBeCloseTo(0.03, 4);
+    expect(solTracker.observeBoundary({ slug: 'sol-bad', windowStartMs: END, exactPtb: 57.0, spotTicks: secs(END - 62_000 + 1000, 60, () => 57.50) })).toBeNull();
+  });
+
+  test('shiftSpotTicks and computeRollingSyntheticTwapTicks produce calibrated 60s TWAP curve', () => {
+    const raw = secs(END - 120_000, 121, (i) => 1500 + (i <= 60 ? 0 : 10) + 0.5);
+    const shifted = shiftSpotTicks(raw, 0.5);
+    expect(shifted[0].value).toBeCloseTo(1500, 6);
+    expect(computeWindowTwap60(shifted, END, 0, 25)).toBeCloseTo(1510, 4);
+
+    const curve = computeRollingSyntheticTwapTicks(shifted, END - 60_000, END, 10_000);
+    expect(curve.length).toBeGreaterThanOrEqual(5);
+    expect(curve[0].value).toBeCloseTo(1500, 1);
+    expect(curve[curve.length - 1].value).toBeCloseTo(1510, 0);
   });
 });

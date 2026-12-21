@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-22 — Boundary-Anchor `Pyth → Chainlink` Offset Calibration & Synthetic 60s TWAP Curve
+
+- **Zero-Cost `Pyth → Chainlink` Offset Calibration ([settlePrice.ts](bot/src/engines/settlePrice.ts), [loop.ts](bot/src/loop.ts)):**
+  - Added `AnchorOffsetTracker`, `computeWindowTwap60`, `shiftSpotTicks`, and `computeRollingSyntheticTwapTicks`.
+  - Whenever `PolyBolt:SPOT` runs on `provider: "pyth"`, each 15m boundary compares our 1 Hz Pyth 60s TWAP against the official exact Chainlink 60s TWAP PTB (`polymarket_twap_api`) and tracks the rolling 8-window median offset (`Pyth − Chainlink`, proportionally capped at `±0.25%` so it scales cleanly across BTC, ETH, and SOL).
+  - Applies `-offset` to live Pyth spot & 1 Hz ticks feeding `estimateSettlePrice`, `ChainlinkNowcastTracker`, `twapPhysics`, `D1`, and dashboard charts, and synthesizes a calibrated rolling 60s TWAP curve when native PolyBolt TWAP is paused (`4010`/`4012`); auto-zeros whenever native Chainlink is active.
+
 ## 2026-12-22 — PolyBolt Chainlink Entitlement (`4010`/`4012`): `CHAINLINK_API_KEY` Support, Auto-Fallback to Pyth 1 Hz Spot & Clean TWAP Pause
 
 - **Context (Polymarket Server Enforcement, 2026-12-22 00:02 WIB):**
