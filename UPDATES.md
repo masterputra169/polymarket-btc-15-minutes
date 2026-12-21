@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-21 — Rebalance ETH (`38%`) & SOL (`42%`) ML Confidence Floors Without Bankroll Reset
+
+- **Live Profile Update (`polyvps`, `data-eth/model_profiles.json` & `data-sol/model_profiles.json` — `polybtc15-bot` untouched):**
+  - 4-hour gate audit showed `91%` of affordable (`<= 62¢`, `edge >= 5%`) ETH signals (`313/344`) and `94%` of affordable SOL signals (`312/333`) were blocked solely by the geometric conflict between `62¢` hard price cap and legacy `50%`/`55%` ML floors (`P >= 75%–77.5%`, requiring `13–15.5¢` market mispricing).
+  - Lowered all locked ML floor parameters (`mlConfMin`, `mlConfRelaxed`, `hardMlFloor`, `lateMlMin`, `lateMlRelaxed`, `trendingMlWith`) to **`0.38`** on ETH (`trendingMlAgainst=0.45`) and **`0.42`** on SOL (`trendingMlAgainst=0.48`), keeping `62¢` hard caps, `minEntryEdge=0.05`, `earlyMaxRuleMlGap=0.20`, and `dryRunMaxTimeLeft=12` intact.
+  - Re-initialized `strategy_fingerprint.json` prior to restarting `polyeth15-bot` and `polysol15-bot` so active sessions (`ETH \$101.89 1W–0L`, `SOL \$101.88 1W–0L`) remained intact with zero bankroll reset.
+
 ## 2026-12-21 — `D1Shock` Skip First 5 Minutes (`timeLeft <= 10m`) & Continuous Basis/Kalman Across Rollovers
 
 - **Restricted `D1Shock` Fast-Path Window ([loop.ts](bot/src/loop.ts)):**
