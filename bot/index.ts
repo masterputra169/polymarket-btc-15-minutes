@@ -53,6 +53,7 @@ import { initClobClient, verifyClobV2Readiness, cancelAllOrders, getOpenOrders, 
 import { GTD_MIN_LEAD_SEC, worstCaseLimitLeadSec } from './src/trading/orderConstraints.ts';
 import { initDataStreams, shutdownDataStreams, isDataStreamsConfigured } from './src/adapters/chainlinkDataStreams.ts';
 import { connect as connectBinanceWs, disconnect as disconnectBinanceWs, getPrice as getBinanceWsPrice, getRecentPriceWindow as getBinanceRecentPriceWindow, setOnBinanceTick } from './src/streams/binanceWs.ts';
+import { connect as connectBinancePerpWs, disconnect as disconnectBinancePerpWs, getPerpSnapshot as getBinancePerpSnapshot } from './src/streams/binancePerpWs.ts';
 import { connect as connectCoinbaseWs, disconnect as disconnectCoinbaseWs, getPrice as getCoinbaseWsPrice } from './src/streams/coinbaseWs.ts';
 import { getDeribitIvSnapshot } from './src/adapters/deribitIv.ts';
 import { loadD1StationaryModel } from './src/ml/d1StationaryModel.ts';
@@ -360,6 +361,7 @@ async function main() {
   // 5. Start WebSocket streams (real-time data)
   log.info('Connecting WebSocket streams...');
   connectBinanceWs();
+  connectBinancePerpWs();
   connectCoinbaseWs();
   connectClobWs();
   connectClobUserWs();
@@ -465,8 +467,10 @@ async function main() {
       const btcNow = getBinanceWsPrice();
       let cbNow: number | null = null;
       let ivNow: number | null = null;
+      let perpNow: { price: number | null; bid: number | null; ask: number | null; flowUsd1s: number | null } | null = null;
       try { cbNow = getCoinbaseWsPrice(); } catch { cbNow = null; }
       try { ivNow = getDeribitIvSnapshot(btcNow)?.dvolPct ?? null; } catch { ivNow = null; }
+      try { perpNow = getBinancePerpSnapshot(); } catch { perpNow = null; }
       return {
         btc: btcNow,
         chainlink: getChainlinkWssPrice(),
@@ -477,6 +481,10 @@ async function main() {
         twapTs: getLatestTwap()?.ts ?? null,
         cb: cbNow,
         iv: ivNow,
+        pf: perpNow?.price ?? null,
+        pfb: perpNow?.bid ?? null,
+        pfa: perpNow?.ask ?? null,
+        pff: perpNow?.flowUsd1s ?? null,
       };
     },
   });
@@ -552,6 +560,7 @@ async function main() {
     setOnBinanceTick(null);
     setOnClobTick(null);
     disconnectBinanceWs();
+    disconnectBinancePerpWs();
     disconnectCoinbaseWs();
     disconnectClobWs();
     disconnectClobUserWs();

@@ -79,6 +79,11 @@ export interface TapeContext {
   cb?: number | null;
   /** Optional Deribit annualized DVOL percentage (deribitIv.ts). */
   iv?: number | null;
+  /** Optional Binance USD-M Perpetual Futures mid, bid, ask, and 1 s signed taker USD flow (binancePerpWs.ts). */
+  pf?: number | null;
+  pfb?: number | null;
+  pfa?: number | null;
+  pff?: number | null;
 }
 
 export interface TapeMarket {
@@ -270,7 +275,7 @@ function sample(): void {
     const { socket, cfg } = state;
     const ctx = state.getContext();
     const ok = socket.live && socket.up.valid && socket.down.valid;
-    const line: SnapshotLine & { cb?: number | null; iv?: number | null } = {
+    const line: SnapshotLine = {
       k: 's', t: now, m: state.market?.slug ?? null, ok: ok ? 1 : 0,
       btc: round(ctx.btc, 2), cl: round(ctx.chainlink, 2), pl: round(ctx.polyLive, 2),
       ptb: round(ctx.ptb, 2), ps: ctx.ptbSource,
@@ -278,6 +283,10 @@ function sample(): void {
     if (ctx.twap != null) { line.tw = round(ctx.twap, 4); line.twt = ctx.twapTs ?? null; }
     if (ctx.cb != null && Number.isFinite(ctx.cb)) { line.cb = round(ctx.cb, 4); }
     if (ctx.iv != null && Number.isFinite(ctx.iv)) { line.iv = round(ctx.iv, 2); }
+    if (ctx.pf != null && Number.isFinite(ctx.pf)) { line.pf = round(ctx.pf, 4); }
+    if (ctx.pfb != null && Number.isFinite(ctx.pfb)) { line.pfb = round(ctx.pfb, 4); }
+    if (ctx.pfa != null && Number.isFinite(ctx.pfa)) { line.pfa = round(ctx.pfa, 4); }
+    if (ctx.pff != null && Number.isFinite(ctx.pff)) { line.pff = round(ctx.pff, 2); }
     if (socket.up.valid) { line.u = socket.up.top(cfg.depth); line.ua = now - socket.up.updatedMs; }
     if (socket.down.valid) { line.d = socket.down.top(cfg.depth); line.da = now - socket.down.updatedMs; }
     state.writer.push(line);

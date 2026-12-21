@@ -61,6 +61,7 @@ const {
   getDailyPnL,
   getDailyPnLPct,
   getLastSettlementMs,
+  resetConsecutiveLosses,
   saveState,
 } = await import('../positionTracker.ts');
 
@@ -626,5 +627,15 @@ describe('ARB settlement', () => {
     // UP 10 @ 0.46 → 0.1242; DOWN 10 @ 0.51 → 0.12495; sum 0.24915 → 0.25
     // payout = 10 - 0.25 = 9.75, bankroll = 90.30 + 9.75 = 100.05
     expect(getBankroll()).toBeCloseTo(100.05, 2);
+  });
+});
+
+describe('resetConsecutiveLosses', () => {
+  it('resets consecutiveLosses without lowering peakBankroll high-water mark', () => {
+    _resetForTest({ bankroll: 96.79, peakBankroll: 111.70, consecutiveLosses: 2 });
+    resetConsecutiveLosses();
+    expect(getConsecutiveLosses()).toBe(0);
+    expect(getStats().peakBankroll).toBe(111.70);
+    expect(getDrawdownPct()).toBeGreaterThan(13);
   });
 });

@@ -957,12 +957,11 @@ export function resetDailyBaseline() {
 }
 
 /** Audit v2 H4: Reset consecutive losses after inactivity period.
- *  H6: Also reset peakBankroll to current bankroll (fresh start after long break). */
+ *  Preserves peakBankroll (true high-water mark) so idle windows never silently erase drawdown tracking. */
 export function resetConsecutiveLosses() {
   if (state.consecutiveLosses > 0) {
-    auditLog({ type: 'CONSEC_LOSS_RESET', was: state.consecutiveLosses, peakReset: state.peakBankroll !== state.bankroll, reason: 'inactivity_4hr' });
+    auditLog({ type: 'CONSEC_LOSS_RESET', was: state.consecutiveLosses, peakBankroll: state.peakBankroll, peakReset: false, reason: 'inactivity_4hr' });
     state.consecutiveLosses = 0;
-    state.peakBankroll = state.bankroll; // H6: fresh start for drawdown calc
     saveState();
   }
 }

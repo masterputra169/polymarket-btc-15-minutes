@@ -266,4 +266,31 @@ describe('market tape', () => {
     const c = readTapeConfig({ TAPE_INTERVAL_MS: '5', TAPE_DEPTH: '500', TAPE_MAX_LOCAL_MB: '200', TAPE_ENABLED: 'FALSE' });
     expect(c).toMatchObject({ intervalMs: 1_000, depth: 10, maxLocalBytes: 200 * 1024 * 1024, enabled: false, s3: null, s3Problem: null });
   });
+
+  test('writes optional Coinbase, Deribit DVOL, and Binance Perp Futures fields onto snapshots', () => {
+    const socket = fakeSocket();
+    const richCtx = {
+      ...ctx,
+      cb: 63149.87654,
+      iv: 52.345,
+      pf: 63155.12345,
+      pfb: 63155.1,
+      pfa: 63155.1469,
+      pff: 12450.678,
+    };
+    startMarketTape({ getContext: () => richCtx, config: config(), store, socket: socket as any });
+    setTapeMarket(MARKET);
+    socket.fill();
+    vi.advanceTimersByTime(1_000);
+    stopMarketTape();
+    const [snap] = allLines().filter(l => l.k === 's') as SnapshotLine[];
+    expect(snap).toMatchObject({
+      cb: 63149.8765,
+      iv: 52.35,
+      pf: 63155.1235,
+      pfb: 63155.1,
+      pfa: 63155.1469,
+      pff: 12450.68,
+    });
+  });
 });

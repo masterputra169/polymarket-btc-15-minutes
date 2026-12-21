@@ -38,6 +38,14 @@ export interface SnapshotLine {
   /** Chainlink 60 s TWAP (the settlement series) and the timestamp Chainlink put on it; since 2026-09-25. */
   tw?: number | null;
   twt?: number | null;
+  /** Optional Coinbase USD spot mid-price and Deribit annualized DVOL % (since 2026-12-21). */
+  cb?: number | null;
+  iv?: number | null;
+  /** Optional Binance USD-M Perpetual Futures mid, bid, ask, and 1 s signed taker USD flow (since 2026-12-21). */
+  pf?: number | null;
+  pfb?: number | null;
+  pfa?: number | null;
+  pff?: number | null;
 }
 
 /** Written when the recorder moves to a new market. */
