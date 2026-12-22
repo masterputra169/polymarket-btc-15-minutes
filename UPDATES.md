@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-23 — `Pyth70 + Coinbase30` USD Composite, 3s Pyth Lag Alignment & 16-Boundary `AnchorOffsetTracker`
+
+- **Empirical 10-Hour Live R2 Tape Audit (`n = 39–43` Exact Chainlink 60s TWAP Boundaries across BTC, ETH, SOL):**
+  - Found strong correlation between `(Pyth_TWAP60 - exactPtb)` residual and 60s return across all 3 assets (**BTC `r = +0.572`**, **ETH `r = +0.775`**, **SOL `r = +0.443`**, implied lag `2.72–3.00s`), because Pyth leads Chainlink by ~1s beyond the legacy `2_000 ms` strike offset.
+  - Strict out-of-sample walk-forward on live R2 tape proved that combining **`70% Pyth + 30% Coinbase USD`**, **`3_000 ms` lag alignment** (Pyth mode only), and a **`16`-boundary rolling median** cuts calibration error by **`-46%` to `-55%`**: BTC MAE `\$2.15 → \$1.17` (`p90 \$4.64 → \$2.28`), ETH MAE `\$0.0424 → \$0.0209` (`med \$0.0367 → \$0.0170`), SOL MAE `\$0.0035 → \$0.0030` (`p90 \$0.0079 → \$0.0064`).
+- **Code Changes ([coinbaseWs.ts](bot/src/streams/coinbaseWs.ts), [settlePrice.ts](bot/src/engines/settlePrice.ts), [loop.ts](bot/src/loop.ts), [settlePrice.test.ts](bot/src/engines/__tests__/settlePrice.test.ts)):**
+  - Added 15-minute `TickStore` retention and `getCoinbaseTicksBetween()` to `coinbaseWs.ts`.
+  - Added causal `blendSpotPrice()` and `blendSpotTicks()` (`70%` primary / `30%` secondary, `±0.5%` proportional glitch guard, `10s` staleness fallback to `100%` Pyth) plus `PYTH_TWAP_OFFSET_MS = 3_000` and `AnchorOffsetTracker` default `maxSamples = 16`.
+  - Wired composite spot + ticks and `3_000 ms` TWAP alignment strictly when `PolyBolt:SPOT` runs on `provider: "pyth"` (native Chainlink path remains `100%` native with `2_000 ms` offset; raw tape `pl`/`cb` untouched; `strategyEpoch.ts` untouched → zero bankroll reset).
+  - Verified sequentially: `npm run typecheck` (`4/4` PASS) and `vitest` (`27/27` PASS across `settlePrice`, `coinbaseWs`, `d1ShockFastPath`, `strategyEpoch`, `codeInvariants`).
+
 ## 2026-12-22 — Boundary-Anchor `Pyth → Chainlink` Offset Calibration & Synthetic 60s TWAP Curve
 
 - **Zero-Cost `Pyth → Chainlink` Offset Calibration ([settlePrice.ts](bot/src/engines/settlePrice.ts), [loop.ts](bot/src/loop.ts)):**

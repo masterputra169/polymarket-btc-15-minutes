@@ -10,6 +10,10 @@ import {
   ChainlinkNowcastTracker,
   computeCrossFeedMetrics,
   AnchorOffsetTracker,
+  PYTH_COMPOSITE_WEIGHT,
+  PYTH_TWAP_OFFSET_MS,
+  blendSpotPrice,
+  blendSpotTicks,
   computeWindowTwap60,
   shiftSpotTicks,
   computeRollingSyntheticTwapTicks,
@@ -200,5 +204,43 @@ describe('AnchorOffsetTracker (Pyth -> Chainlink boundary calibration) & synthet
     expect(curve.length).toBeGreaterThanOrEqual(5);
     expect(curve[0].value).toBeCloseTo(1500, 1);
     expect(curve[curve.length - 1].value).toBeCloseTo(1510, 0);
+  });
+
+  test('blendSpotPrice & blendSpotTicks causally blend 70% Pyth + 30% Coinbase with glitch and staleness guards', () => {
+    expect(blendSpotPrice(45_002, 44_998, PYTH_COMPOSITE_WEIGHT)).toBeCloseTo(0.7 * 45_002 + 0.3 * 44_998, 6);
+    expect(blendSpotPrice(45_000, null, PYTH_COMPOSITE_WEIGHT)).toBe(45_000);
+    expect(blendSpotPrice(45_000, 45_500, PYTH_COMPOSITE_WEIGHT)).toBe(45_000);
+    expect(blendSpotPrice(57.00, 56.99, PYTH_COMPOSITE_WEIGHT)).toBeCloseTo(0.7 * 57.00 + 0.3 * 56.99, 6);
+    expect(blendSpotPrice(57.00, 58.00, PYTH_COMPOSITE_WEIGHT)).toBe(57.00);
+
+    const pri = [
+      { ts: 10_000, value: 1000 },
+      { ts: 15_000, value: 1000 },
+      { ts: 30_000, value: 1000 },
+    ];
+    const sec = [
+      { ts: 10_000, value: 1001 },
+      { ts: 31_000, value: 999 },
+    ];
+    const blended = blendSpotTicks(pri, sec, 0.70, 10_000, 0.005);
+    expect(blended[0].value).toBeCloseTo(1000.3, 6);
+    expect(blended[1].value).toBeCloseTo(1000.3, 6);
+    expect(blended[2].value).toBe(1000);
+  });
+
+  test('AnchorOffsetTracker defaults to 16-boundary rolling median and 3s Pyth lag alignment', () => {
+    const tracker = new AnchorOffsetTracker();
+    for (let i = 1; i <= 18; i++) {
+      const ticks = secs(END - 63_000 + 1_000, 60, () => 45_000 + i * 0.1);
+      tracker.observeBoundary({
+        slug: `btc-${i}`,
+        windowStartMs: END,
+        exactPtb: 45_000,
+        spotTicks: ticks,
+        windowOffsetMs: PYTH_TWAP_OFFSET_MS,
+      });
+    }
+    expect(tracker.getSamples()).toBe(16);
+    expect(tracker.getOffset()).toBeCloseTo(1.05, 4);
   });
 });

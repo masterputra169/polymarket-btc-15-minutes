@@ -6,6 +6,7 @@
 import { WebSocket, type RawData } from 'ws';
 import { ACTIVE_ASSET_PROFILE } from '../config.ts';
 import { createLogger } from '../logger.ts';
+import { TickStore, type Tick } from './tickStore.ts';
 
 const log = createLogger('CoinbaseWS');
 
@@ -25,11 +26,16 @@ let _parseErrors = 0;
 let _price: number | null = null;
 let _prevPrice: number | null = null;
 let _connected = false;
+let _ticks = new TickStore(15 * 60_000);
 
 export function getPrice(): number | null { return _price; }
 export function getPrevPrice(): number | null { return _prevPrice; }
 export function isConnected(): boolean { return _connected; }
 export function getLastMsgTime(): number { return lastMsgMs; }
+/** 1 Hz Coinbase USD spot ticks recorded in memory (oldest first). */
+export function getCoinbaseTicksBetween(fromMs: number, toMs: number): Tick[] {
+  return _ticks.between(fromMs, toMs);
+}
 
 /**
  * Ingest a raw Coinbase ticker WS message. Exported for unit testing.
@@ -57,6 +63,7 @@ export function ingestCoinbaseMessage(raw: RawData | string, now = Date.now()): 
     if (px != null) {
       _prevPrice = _price;
       _price = px;
+      _ticks.add(Math.round(now / 1_000) * 1_000, px);
     }
   } catch (err: any) {
     _parseErrors++;
@@ -158,5 +165,6 @@ export function resetCoinbaseForTest(): void {
   _connected = false;
   lastMsgMs = 0;
   reconnectMs = 500;
+  _ticks = new TickStore(15 * 60_000);
   _parseErrors = 0;
 }

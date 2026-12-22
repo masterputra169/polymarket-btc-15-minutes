@@ -42,6 +42,7 @@ import {
   getPrice as getCoinbasePrice,
   isConnected as isCoinbaseConnected,
   getLastMsgTime as getCoinbaseLastMsgTime,
+  getCoinbaseTicksBetween,
 } from './streams/coinbaseWs.ts';
 import { getUserOrderEvent } from './streams/clobUserWs.ts';
 import { sampleMarkout, getMarkoutStats } from './monitoring/markoutTracker.ts';
@@ -79,6 +80,11 @@ import {
   ChainlinkNowcastTracker,
   KinematicKalmanTracker,
   AnchorOffsetTracker,
+  PYTH_COMPOSITE_WEIGHT,
+  PYTH_TWAP_OFFSET_MS,
+  CHAINLINK_TWAP_OFFSET_MS,
+  blendSpotPrice,
+  blendSpotTicks,
   computeWindowTwap60,
   shiftSpotTicks,
   computeRollingSyntheticTwapTicks,
@@ -1515,6 +1521,13 @@ export async function pollOnce() {
     // the settlement TWAP (engines/settlePrice.ts). Binance ran ~$24 above Chainlink
     // on the 2026-09 tape, so Binance − PTB read every window as more bullish than it was.
     const polySpotIsPyth = getPolyBoltSpotHealth()?.provider === 'pyth';
+    const twapOffsetMs = polySpotIsPyth ? PYTH_TWAP_OFFSET_MS : CHAINLINK_TWAP_OFFSET_MS;
+    const getCompositeRawTicks = (fromMs: number, toMs: number) => {
+      const pythTicks = getSpotTicksBetween(fromMs, toMs);
+      if (!polySpotIsPyth) return pythTicks;
+      const cbTicks = getCoinbaseTicksBetween(fromMs - 10_000, toMs);
+      return blendSpotTicks(pythTicks, cbTicks, PYTH_COMPOSITE_WEIGHT);
+    };
     if (
       polySpotIsPyth &&
       marketSlug &&
@@ -1525,38 +1538,47 @@ export async function pollOnce() {
       currentMarketEndMs != null
     ) {
       const windowStartMs = currentMarketEndMs - (CONFIG.candleWindowMinutes || 15) * 60_000;
+      const cbWindowTicks = getCoinbaseTicksBetween(windowStartMs - 76_000, windowStartMs + 2_000);
       const obsOffset = pythAnchorOffset.observeBoundary({
         slug: marketSlug,
         windowStartMs,
         exactPtb: priceToBeat.value,
-        spotTicks: getSpotTicksBetween(windowStartMs - 65_000, windowStartMs + 2_000),
-        windowOffsetMs: 2_000,
+        spotTicks: blendSpotTicks(
+          getSpotTicksBetween(windowStartMs - 66_000, windowStartMs + 2_000),
+          cbWindowTicks,
+          PYTH_COMPOSITE_WEIGHT,
+        ),
+        windowOffsetMs: twapOffsetMs,
       });
       if (obsOffset != null) {
+        const blendTag = cbWindowTicks.length >= 25 ? 'Pyth70+CB30' : 'Pyth100';
         log.info(
-          `[AnchorCalib] Pyth→Chainlink offset on ${marketSlug}: ` +
+          `[AnchorCalib] ${blendTag}→Chainlink offset on ${marketSlug}: ` +
           `${obsOffset >= 0 ? '+' : ''}${obsOffset.toFixed(4)} ` +
-          `(median=${pythAnchorOffset.getOffset().toFixed(4)}, n=${pythAnchorOffset.getSamples()})`,
+          `(median=${pythAnchorOffset.getOffset().toFixed(4)}, n=${pythAnchorOffset.getSamples()}, lag=${twapOffsetMs / 1000}s)`,
         );
       }
     }
     const pythOffset = polySpotIsPyth ? pythAnchorOffset.getOffset() : 0;
     const getCalibratedSpotTicks = (fromMs: number, toMs: number) =>
-      shiftSpotTicks(getSpotTicksBetween(fromMs, toMs), pythOffset);
+      shiftSpotTicks(getCompositeRawTicks(fromMs, toMs), pythOffset);
 
+    const cbPrice = getCoinbasePrice();
+    const cbFresh = Boolean(cbPrice != null && isCoinbaseConnected() && (Date.now() - getCoinbaseLastMsgTime() < 10_000));
     const polyLiveUpdateMs = getPolyLiveLastUpdate();
     const polyLiveRaw = polyLiveUpdateMs && Date.now() - polyLiveUpdateMs < 10_000
       ? getPolyLivePrice()
       : null;
-    const polyLiveFresh = polyLiveRaw != null ? (polyLiveRaw - pythOffset) : null;
+    const polyLiveCompositeRaw = polySpotIsPyth && cbFresh
+      ? blendSpotPrice(polyLiveRaw, cbPrice, PYTH_COMPOSITE_WEIGHT)
+      : polyLiveRaw;
+    const polyLiveFresh = polyLiveCompositeRaw != null ? (polyLiveCompositeRaw - pythOffset) : null;
     const clWssUpdateMs = getChainlinkWssLastUpdate();
     const clWssFresh = isChainlinkWssConnected() && clWssUpdateMs && Date.now() - clWssUpdateMs < 15_000
       ? getChainlinkWssPrice()
       : null;
     const clSpot = polyLiveFresh ?? clWssFresh;
     const clUpdateMs = polyLiveFresh != null ? (polyLiveUpdateMs ?? 0) : (clWssFresh != null ? (clWssUpdateMs ?? 0) : 0);
-    const cbPrice = getCoinbasePrice();
-    const cbFresh = Boolean(cbPrice != null && isCoinbaseConnected() && (Date.now() - getCoinbaseLastMsgTime() < 10_000));
     const nowcastCl = chainlinkNowcastTracker.update(
       clSpot,
       clUpdateMs,
@@ -1572,9 +1594,9 @@ export async function pollOnce() {
     );
     const settle = estimateSettlePrice({
       nowMs: now, endMs: currentMarketEndMs, spot: clSpot,
-      spotTicks: currentMarketEndMs ? getCalibratedSpotTicks(currentMarketEndMs - 63_000, now) : [],
+      spotTicks: currentMarketEndMs ? getCalibratedSpotTicks(currentMarketEndMs - 65_000, now) : [],
       binance: lastPrice, basis: basisTracker.get(),
-      windowOffsetMs: 2_000,
+      windowOffsetMs: twapOffsetMs,
     });
     const settlePrice = settle.price ?? lastPrice;
     if (settle.price != null) settleHistory.add(now, settle.price);

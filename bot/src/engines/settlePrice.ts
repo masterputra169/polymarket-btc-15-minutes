@@ -498,14 +498,81 @@ export function computeWindowTwap60(
   return count >= minTicks ? sum / count : null;
 }
 
+export const PYTH_COMPOSITE_WEIGHT = 0.70;
+export const PYTH_TWAP_OFFSET_MS = 3_000;
+export const CHAINLINK_TWAP_OFFSET_MS = 2_000;
+
 /**
- * Boundary-anchor offset calibrator (`Pyth USD -> Chainlink USD`).
+ * Blend primary (Pyth USD) and secondary (Coinbase USD) spot price with a
+ * proportional divergence guard (`maxRelDivergence`, default 0.5% = 50 bps)
+ * so exchange glitches or stale feeds gracefully fall back to 100% primary.
+ */
+export function blendSpotPrice(
+  primary: number | null,
+  secondary: number | null,
+  primaryWeight = PYTH_COMPOSITE_WEIGHT,
+  maxRelDivergence = 0.005,
+): number | null {
+  if (primary == null || !Number.isFinite(primary) || !(primary > 0)) return null;
+  if (secondary == null || !Number.isFinite(secondary) || !(secondary > 0)) return primary;
+  const relDiff = Math.abs(secondary - primary) / primary;
+  if (!Number.isFinite(relDiff) || relDiff > maxRelDivergence) return primary;
+  const w = Math.max(0, Math.min(1, primaryWeight));
+  return w * primary + (1 - w) * secondary;
+}
+
+/**
+ * Causally blend 1 Hz primary ticks (Pyth USD) with step-held secondary ticks
+ * (Coinbase USD). Never peeks into the future (`sec.ts <= primary.ts`), drops
+ * stale secondary ticks (`> maxGapMs`), and rejects single-venue glitches
+ * (`> maxRelDivergence`) by falling back to 100% primary for that second.
+ */
+export function blendSpotTicks(
+  primaryTicks: readonly Tick[],
+  secondaryTicks: readonly Tick[],
+  primaryWeight = PYTH_COMPOSITE_WEIGHT,
+  maxGapMs = 10_000,
+  maxRelDivergence = 0.005,
+): Tick[] {
+  if (primaryTicks.length === 0 || secondaryTicks.length === 0) return primaryTicks as Tick[];
+  const secSorted = [...secondaryTicks]
+    .filter(t => Number.isFinite(t.ts) && Number.isFinite(t.value) && t.value > 0)
+    .sort((a, b) => a.ts - b.ts);
+  if (secSorted.length === 0) return primaryTicks as Tick[];
+
+  const priSorted = [...primaryTicks].sort((a, b) => a.ts - b.ts);
+  const w = Math.max(0, Math.min(1, primaryWeight));
+  const out: Tick[] = new Array(priSorted.length);
+  let j = 0;
+  let held: Tick | null = null;
+  for (let i = 0; i < priSorted.length; i++) {
+    const p = priSorted[i];
+    while (j < secSorted.length && secSorted[j].ts <= p.ts) {
+      held = secSorted[j++];
+    }
+    if (
+      held != null &&
+      p.ts - held.ts <= maxGapMs &&
+      Number.isFinite(p.value) &&
+      p.value > 0 &&
+      Math.abs(held.value - p.value) / p.value <= maxRelDivergence
+    ) {
+      out[i] = { ts: p.ts, value: w * p.value + (1 - w) * held.value };
+    } else {
+      out[i] = p;
+    }
+  }
+  return out;
+}
+
+/**
+ * Boundary-anchor offset calibrator (`Pyth(+CB) USD -> Chainlink USD`).
  *
  * Every 15m window open, Polymarket's `polymarket_twap_api` gives the exact official
- * Chainlink 60s TWAP (`exactPtb`). Comparing it against our 1 Hz Pyth 60s TWAP over
- * the identical 60s window yields a direct, zero-cost measurement of `Pyth - Chainlink`.
- * Uses a rolling median (last `maxSamples` boundaries) with a proportional relative cap
- * (`maxRelOffset`, default 0.25% = 25 bps) so it scales identically across BTC, ETH, SOL.
+ * Chainlink 60s TWAP (`exactPtb`). Comparing it against our 1 Hz Pyth+Coinbase 60s TWAP
+ * over the aligned 60s window yields a direct, zero-cost measurement of `composite - Chainlink`.
+ * Uses a rolling median (last `maxSamples` boundaries, default 16 = 4h) with a proportional
+ * relative cap (`maxRelOffset`, default 0.25% = 25 bps) across BTC, ETH, SOL.
  */
 export class AnchorOffsetTracker {
   private readonly samples: number[] = [];
@@ -513,7 +580,7 @@ export class AnchorOffsetTracker {
   private readonly maxRelOffset: number;
   private lastSlug: string | null = null;
 
-  constructor(maxSamples = 8, maxRelOffset = 0.0025) {
+  constructor(maxSamples = 16, maxRelOffset = 0.0025) {
     this.maxSamples = maxSamples;
     this.maxRelOffset = maxRelOffset;
   }
@@ -525,7 +592,7 @@ export class AnchorOffsetTracker {
     spotTicks: readonly Tick[];
     windowOffsetMs?: number;
   }): number | null {
-    const { slug, windowStartMs, exactPtb, spotTicks, windowOffsetMs = 2_000 } = input;
+    const { slug, windowStartMs, exactPtb, spotTicks, windowOffsetMs = PYTH_TWAP_OFFSET_MS } = input;
     if (!slug || slug === this.lastSlug) return null;
     if (!Number.isFinite(exactPtb) || exactPtb <= 0) return null;
     const spotTwap = computeWindowTwap60(spotTicks, windowStartMs, windowOffsetMs, 25);
