@@ -124,25 +124,28 @@ export function buildClobClientOptions(input: ClobClientOptionsInput): ClobClien
   return options;
 }
 
-type SettlementWaitHook = { resolveTransactionsHashes?: (response: OrderResponse) => Promise<OrderResponse> };
+type SettlementWaitHook = {
+  resolveTransactionsHashes?: (response: OrderResponse) => Promise<OrderResponse>;
+  postOrder?: (...args: unknown[]) => Promise<unknown>;
+};
 
 /**
  * Make `postOrder` return as soon as the CLOB answers.
  *
- * clob-client-v2 1.2.0 `postOrder` then polls `getTrades` every 250 ms for up
- * to 30 s until each fill has a settlement transaction hash. The bot's order
- * timeout is 15 s, so a FOK that filled could be reported as a timeout and go
- * unrecorded. The bot does not need the hashes at order time: fills are read
- * from `makingAmount` / `takingAmount` and verified later from trade history
- * (fillTracker, journalReconciler).
- *
- * The hook is a private SDK method, hence the pinned SDK version and a test
- * against the installed prototype. Returns false when the method is missing,
- * and the caller then refuses to trade live.
+ * clob-client-v2 1.2.0 polled `getTrades` via `resolveTransactionsHashes` for
+ * up to 30 s until settlement hashes landed. Starting in clob-client-v2 1.3.x,
+ * `postOrder` natively returns as soon as the order is matched or placed without
+ * polling `getTrades`. Handles both: overrides the hook when present (1.2.0) or
+ * verifies `postOrder` itself does not invoke `resolveTransactionsHashes` /
+ * `getTrades` (1.3.2+). Fails closed (returns false) on unrecognized clients.
  */
 export function skipSettlementWait(client: ClobClient): boolean {
   const hook = client as unknown as SettlementWaitHook;
-  if (typeof hook.resolveTransactionsHashes !== 'function') return false;
-  hook.resolveTransactionsHashes = async (response: OrderResponse) => response;
-  return true;
+  if (typeof hook?.resolveTransactionsHashes === 'function') {
+    hook.resolveTransactionsHashes = async (response: OrderResponse) => response;
+    return true;
+  }
+  if (typeof hook?.postOrder !== 'function') return false;
+  const src = String(hook.postOrder);
+  return !/resolveTransactionsHashes|getTrades/.test(src);
 }

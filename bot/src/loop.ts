@@ -749,10 +749,29 @@ function buildDecisionSignalBlock({
 const MIN_EVENT_POLL_GAP_MS = 10;
 let immediatePollQueued = false;
 let immediatePollTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingUrgentPoll = false;
 let lastPollCompletedMs = 0;
 
-export function scheduleImmediatePoll(): void {
-  if (paused || polling || modelSwitching || immediatePollQueued || immediatePollTimer) return;
+export function scheduleImmediatePoll(urgent = false): void {
+  if (paused || modelSwitching) return;
+  if (polling) {
+    if (urgent) pendingUrgentPoll = true;
+    return;
+  }
+  if (immediatePollQueued) return;
+  if (urgent) {
+    if (immediatePollTimer) {
+      clearTimeout(immediatePollTimer);
+      immediatePollTimer = null;
+    }
+    immediatePollQueued = true;
+    setImmediate(() => {
+      immediatePollQueued = false;
+      void pollOnce();
+    });
+    return;
+  }
+  if (immediatePollTimer) return;
   const elapsed = Date.now() - lastPollCompletedMs;
   if (elapsed >= MIN_EVENT_POLL_GAP_MS) {
     immediatePollQueued = true;
@@ -3642,5 +3661,17 @@ export async function pollOnce() {
   } finally {
     polling = false;
     lastPollCompletedMs = Date.now();
+    if (pendingUrgentPoll && !paused && !modelSwitching && !immediatePollQueued) {
+      pendingUrgentPoll = false;
+      if (immediatePollTimer) {
+        clearTimeout(immediatePollTimer);
+        immediatePollTimer = null;
+      }
+      immediatePollQueued = true;
+      setImmediate(() => {
+        immediatePollQueued = false;
+        void pollOnce();
+      });
+    }
   }
 }

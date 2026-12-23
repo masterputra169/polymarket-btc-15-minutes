@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-23 — Urgent Shock Event-Driven Wakeup + Dependency Upgrades (`@polymarket/clob-client-v2@1.3.2`, `viem`, `ws`, `react`)
+
+- **Event-Driven WS Trigger Hardening ([loop.ts](bot/src/loop.ts), [bot/index.ts](bot/index.ts)):**
+  - `setOnBinanceTick` & `setOnClobTick` already woke the loop via `scheduleImmediatePoll()` (`setImmediate`, `10ms` coalesce gap), but dropped shock wakeups when `polling === true` or waited out the `10ms` gap.
+  - Added `scheduleImmediatePoll(urgent = true)` for `>= 4bp` 3s Binance shocks (`D1_SHOCK_TAKER_ENABLED=true`): bypasses the `10ms` gap when idle and sets `pendingUrgentPoll = true` when a poll is in flight so `pollOnce()` immediately re-runs in `finally` with zero dropped shock frames.
+- **Compatible Dependency Upgrades ([package.json](package.json), [bot/package.json](bot/package.json), [clobV2Config.ts](bot/src/trading/clobV2Config.ts), [clobV2Config.test.ts](bot/src/trading/__tests__/clobV2Config.test.ts)):**
+  - Upgraded bot deps: `@polymarket/clob-client-v2` `1.2.0 → 1.3.2` (pinned exact; `postOrder` now natively skips the 30s `getTrades` settlement polling loop — updated `skipSettlementWait()` to verify native non-polling and stay fail-closed), `viem` `2.53.1 → 2.58.15`, `ws` `8.22.3 → 8.23.4`, `ethers` `6.17.0 → 6.18.0`, `pg` `8.22.0 → 8.23.1`, `redis` `6.0.1 → 6.4.0`, `@chainlink/data-streams-sdk` `1.2.1 → 1.3.0`, `@solana/kit` `8.6.0 → 8.7.0`, `@x402/{core,svm}` `2.31.0 → 2.35.0`.
+  - Upgraded root deps: `react` / `react-dom` `19.2.4 → 19.3.1`, `motion` `14.4.0 → 14.14.0`, `@types/node` `25.7.0 → 25.9.13`, `@vitejs/plugin-react` `5.1.2 → 5.2.0`, `fast-check` `4.10.3 → 4.11.1` (kept major versions `vite 7`, `typescript 5.9`, `dotenv 16` stable).
+  - Verified sequentially: `npm run typecheck` (`4/4` PASS), `vitest` (`59/59` PASS incl. real-SDK `clobV2Config.test.ts` on `1.3.2`), and `npm run build` (PASS). Deployed to `polyvps` with `npm ci --prefix bot` + zero bankroll reset.
+
 ## 2026-12-23 — PTB `+22s` Confirmation Re-Sync, Multi-Asset `PtbVerify` Fix (SOL) & Settlement Asset Label
 
 - **Root Cause Found in Live VPS Anomaly Audit:**

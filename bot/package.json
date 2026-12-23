@@ -15,24 +15,24 @@
     "ml:audit": "node scripts/mlQualityAudit.mts --dir ../public/ml"
   },
   "dependencies": {
-    "@chainlink/data-streams-sdk": "^1.2.1",
-    "@polymarket/clob-client-v2": "1.2.0",
-    "@solana/kit": "^8.6.0",
-    "@x402/core": "^2.31.0",
-    "@x402/svm": "^2.31.0",
+    "@chainlink/data-streams-sdk": "^1.3.0",
+    "@polymarket/clob-client-v2": "1.3.2",
+    "@solana/kit": "^8.7.0",
+    "@x402/core": "^2.35.0",
+    "@x402/svm": "^2.35.0",
     "aws4fetch": "^1.0.20",
     "dotenv": "^16.6.1",
-    "ethers": "^6.17.0",
-    "pg": "^8.22.0",
-    "redis": "^6.0.1",
-    "viem": "^2.53.1",
-    "ws": "^8.22.3"
+    "ethers": "^6.18.0",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0",
+    "viem": "^2.58.15",
+    "ws": "^8.23.4"
   },
   "overrides": {
     "axios": "^1.21.1",
     "follow-redirects": "^1.16.3",
     "form-data": "^4.0.6",
-    "viem": "^2.53.1",
-    "ws": "^8.22.3"
+    "viem": "^2.58.15",
+    "ws": "^8.23.4"
   }
 }

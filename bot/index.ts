@@ -497,7 +497,7 @@ async function main() {
     if (process.env.D1_SHOCK_TAKER_ENABLED === 'true') {
       const win3s = getBinanceRecentPriceWindow(3_000);
       if (win3s.tickCount >= 2 && Math.abs(win3s.deltaPct) >= 0.04) {
-        scheduleImmediatePoll();
+        scheduleImmediatePoll(true);
         return;
       }
     }

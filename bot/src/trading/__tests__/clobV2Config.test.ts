@@ -1,5 +1,5 @@
 /**
- * clobV2Config.ts against the REAL @polymarket/clob-client-v2 (pinned 1.2.0).
+ * clobV2Config.ts against the REAL @polymarket/clob-client-v2 (pinned 1.3.2).
  *
  * Everything here is local: orders are signed with a throwaway random key and
  * never posted; no request leaves the process (the host is unroutable).
@@ -7,8 +7,8 @@
  * Invariants: orders are signed for EIP-712 domain version "2" and CTF
  * Exchange V2 (a V1-domain signature would not recover); the signed struct
  * carries timestamp / metadata / builder and no nonce / feeRateBps; the
- * contract addresses match docs.polymarket.com/resources/contracts; the SDK
- * still has the private hook skipSettlementWait() replaces.
+ * contract addresses match docs.polymarket.com/resources/contracts; postOrder
+ * returns immediately without polling getTrades (verified by skipSettlementWait).
  */
 
 import { describe, test, expect } from 'vitest';
@@ -164,20 +164,30 @@ describe('client options', () => {
 });
 
 describe('skipSettlementWait', () => {
-  test('the pinned SDK still has the hook it replaces', () => {
-    expect(typeof (ClobClient.prototype as any).resolveTransactionsHashes).toBe('function');
+  test('installed SDK natively returns immediately without settlement polling', () => {
+    const { client } = localClient();
+    expect(skipSettlementWait(client)).toBe(true);
+    expect(typeof (ClobClient.prototype as any).postOrder).toBe('function');
   });
 
   test('postOrder returns the CLOB answer without polling getTrades', async () => {
     const { client } = localClient();
     expect(skipSettlementWait(client)).toBe(true);
     const matched = { success: true, orderID: '0xabc', status: 'matched', tradeIDs: ['t1'], transactionsHashes: [] };
+    const order: any = await client.orderBuilder.buildOrder(
+      { tokenID: TOKEN_ID, price: 0.55, size: 5, side: Side.BUY, expiration: 1_790_000_000 },
+      { tickSize: '0.01', negRisk: false },
+      2,
+    );
     const hooked = client as any;
+    hooked.creds = { key: 'k', secret: 'c2VjcmV0', passphrase: 'p' };
+    hooked.getServerTime = async () => 1_790_000_000;
+    hooked.post = async () => matched;
     hooked.getTrades = () => { throw new Error('must not poll trades'); };
-    expect(await hooked.resolveTransactionsHashes(matched)).toBe(matched);
+    expect(await hooked.postOrder(order, OrderType.GTD)).toBe(matched);
   });
 
-  test('reports a client without the hook', () => {
+  test('fails closed on an unrecognized client object', () => {
     expect(skipSettlementWait({} as any)).toBe(false);
   });
 });
