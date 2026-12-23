@@ -183,4 +183,30 @@ describe('resolveExactPtb', () => {
     expect(never.log.at(-1)).toBe('gave up');
     expect(never.time() - START).toBeGreaterThanOrEqual(PTB_RESOLVER_TIMING.GIVE_UP_MS);
   });
+
+  test('confirms early polymarket_twap_api value at +22s and invokes onRefresh if revised', async () => {
+    let clock = START;
+    let calls = 0;
+    const events: string[] = [];
+    const res = await resolveExactPtb(START, END, {
+      tickAt: () => null,
+      replay: () => {},
+      fetchWindow: async () => {
+        calls++;
+        // First answer at +3s is provisional (+7.76 off); confirmed answer at +22s matches official PTB
+        return calls === 1
+          ? { openPrice: PTB + 7.76, closePrice: null, completed: false }
+          : { openPrice: PTB, closePrice: null, completed: false };
+      },
+      isCurrent: () => true,
+      onExact: (v, src, at) => events.push(`exact:${src}:${v.toFixed(2)}@${at - START}`),
+      onRefresh: (v, src, at) => events.push(`refresh:${src}:${v.toFixed(2)}@${at - START}`),
+      now: () => clock,
+      sleep: async (ms) => { clock += ms; },
+    });
+    expect(res).toBe('polymarket_twap_api');
+    expect(calls).toBe(2);
+    expect(events[0]).toContain(`exact:polymarket_twap_api:${(PTB + 7.76).toFixed(2)}`);
+    expect(events[1]).toContain(`refresh:polymarket_twap_api:${PTB.toFixed(2)}@${PTB_RESOLVER_TIMING.RESYNC_AFTER_MS}`);
+  });
 });

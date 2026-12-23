@@ -178,9 +178,9 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
     const diffStr = `${diffUsd >= 0 ? '+' : '-'}$${Math.abs(diffUsd).toFixed(2)}`;
     const isTwapClose = priceSource === 'twap_close';
     if (isTwapClose && pctFromPtb >= 0.0005) {
-      log.info(`Settlement twap_close: BTC $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap) — awaiting oracle verify`);
+      log.info(`Settlement twap_close: ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap) — awaiting oracle verify`);
     } else if (isTwapClose) {
-      log.info(`Settlement provisional twap_close (tight gap): BTC $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%) — awaiting oracle verify`);
+      log.info(`Settlement provisional twap_close (tight gap): ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%) — awaiting oracle verify`);
       notify('info', [
         `⏱ Settlement sementara (<b>twap_close</b> · gap tipis)`,
         `Pindah window — pakai Chainlink 60s TWAP resmi, tunggu verifikasi oracle`,
@@ -195,7 +195,7 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
       const riskLabel = pctFromPtb < 0.001 ? '🔴 Gap sangat tipis (&lt;0.1%)' :
                         pctFromPtb < 0.005 ? '🟠 Gap tipis (&lt;0.5%)' :
                         pctFromPtb < 0.01  ? '🟡 Gap sedang (&lt;1%)' : '🟢 Gap cukup aman';
-      log.warn(`Settlement price_fallback: BTC $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap, ${priceSource}) | ${riskLabel}`);
+      log.warn(`Settlement price_fallback: ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap, ${priceSource}) | ${riskLabel}`);
       notify('warn', [
         `⚠️ Settlement sementara (<b>${priceSource}</b> fallback)`,
         `TWAP close / oracle belum tersedia saat pindah window`,

@@ -30,7 +30,7 @@ export async function fetchOfficialPtb(
 ): Promise<number | null> {
   const ev = await fetchJson(`https://gamma-api.polymarket.com/events/slug/${encodeURIComponent(slug)}`);
   const v = Number(ev?.eventMetadata?.priceToBeat);
-  return Number.isFinite(v) && v > 1_000 ? v : null;
+  return Number.isFinite(v) && v > 0 && v < 1e9 ? v : null;
 }
 
 /** Compare once the official value is out; returns the absolute difference, or null if never found. */
@@ -48,12 +48,13 @@ export async function verifyPtb(
     try { official = await fetchOfficial(check.slug); } catch { /* next try */ }
     if (official == null) continue;
     const diff = recordPtbVerification(check.used, check.usedSource, official);
+    const dec = official < 500 ? 4 : 2;
     if (diff == null) {
-      log.warn(`PTB ${check.slug}: official $${official.toFixed(2)}, bot had none`);
+      log.warn(`PTB ${check.slug}: official $${official.toFixed(dec)}, bot had none`);
     } else if (diff < 1e-6) {
       log.info(`PTB ${check.slug}: exact (${check.usedSource})`);
     } else {
-      log.warn(`PTB ${check.slug}: OFF by $${diff.toFixed(2)} — bot $${check.used!.toFixed(2)} (${check.usedSource}), official $${official.toFixed(2)}`);
+      log.warn(`PTB ${check.slug}: OFF by $${diff.toFixed(dec)} — bot $${check.used!.toFixed(dec)} (${check.usedSource}), official $${official.toFixed(dec)}`);
     }
     return diff;
   }

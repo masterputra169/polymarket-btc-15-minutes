@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-12-23 — PTB `+22s` Confirmation Re-Sync, Multi-Asset `PtbVerify` Fix (SOL) & Settlement Asset Label
+
+- **Root Cause Found in Live VPS Anomaly Audit:**
+  - `polymarket.com/api/crypto/crypto-price` returned provisional `openPrice` values at `+3.4s` that revised by `\$1.21–\$7.76` on `15/47` BTC windows once the ~10s cache expired & Chainlink 60s TWAP locked (live probe on `btc-updown-15m-1798033500` confirmed `crypto-price` later matched `gamma eventMetadata.priceToBeat` bit-for-bit at `46861.124283798104`).
+  - `ptbVerifier.ts` filtered `v > 1_000`, silently discarding every SOL (`~\$57`) official PTB check (`0 exact / 0 OFF`).
+  - `settlement.ts` logged hardcoded `"BTC"` on `price_fallback` / `twap_close` lines for ETH & SOL despite already having `closeAssetLabel`.
+- **Fixes ([ptbResolver.ts](bot/src/engines/ptbResolver.ts), [loop.ts](bot/src/loop.ts), [ptbVerifier.ts](bot/src/monitoring/ptbVerifier.ts), [settlement.ts](bot/src/engines/settlement.ts)):**
+  - Added one-shot `+22s` confirmation fetch (`RESYNC_AFTER_MS = 22_000`) in `resolveExactPtb()` for early (`< 18s`) `polymarket_twap_api` resolutions, revising `priceToBeat` cleanly via `onRefresh` before any trade can fire and waiting until `+25s` before `AnchorOffsetTracker` records the boundary sample.
+  - Replaced `v > 1_000` in `fetchOfficialPtb()` with `v > 0 && v < 1e9` and adaptive `2–4` decimal formatting so `PtbVerify` works across BTC, ETH, and SOL.
+  - Replaced hardcoded `BTC` in `settlement.ts` fallback logs with `${closeAssetLabel}`.
+  - Kept `strategyEpoch.ts` untouched (zero bankroll reset) and restarted all 3 services only while flat.
+
 ## 2026-12-23 — BTC `D1Shock` Opsi 2: `ask <= 60¢` Cap + Asymmetric `favoriteMinEdge = 5%` (`underdog >= 3%`)
 
 - **75-Day Zero-Leakage `SELECT -> UNTOUCHED VALIDATE` Proof (`6,910` Markets, `T <= 10m`, `lat = 1s`, `fee = 5%`):**

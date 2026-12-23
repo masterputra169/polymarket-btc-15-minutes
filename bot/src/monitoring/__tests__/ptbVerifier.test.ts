@@ -31,8 +31,10 @@ describe('verifyPtb', () => {
     expect(getPendingVerification()).toMatchObject({ checked: 1, mismatch: 1 });
   });
 
-  test('reads eventMetadata.priceToBeat and nothing else', async () => {
+  test('reads eventMetadata.priceToBeat and nothing else (works for BTC, ETH, and sub-$1000 SOL)', async () => {
     expect(await fetchOfficialPtb('btc-updown-15m-1', async () => ({ eventMetadata: { priceToBeat: OFFICIAL, finalPrice: 1 } }))).toBe(OFFICIAL);
+    expect(await fetchOfficialPtb('sol-updown-15m-1', async () => ({ eventMetadata: { priceToBeat: 57.4921, finalPrice: 57.6 } }))).toBe(57.4921);
+    expect(await fetchOfficialPtb('sol-updown-15m-1', async () => ({ eventMetadata: { priceToBeat: 0 } }))).toBeNull();
     expect(await fetchOfficialPtb('btc-updown-15m-1', async () => ({ eventMetadata: null }))).toBeNull();
   });
 });

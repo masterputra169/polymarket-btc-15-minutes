@@ -71,7 +71,7 @@ import { getOrderFlowFeatures } from './engines/orderFlowFeatures.ts';
 import { predictD1Live, isD1ModelLoaded, type D1Prediction } from './ml/d1StationaryModel.ts';
 import { evaluateShockTrigger, type ShockTriggerDecision } from './engines/shockTrigger.ts';
 import { decidePtb, isExactPtbSource } from './engines/ptbSources.ts';
-import { resolveExactPtb } from './engines/ptbResolver.ts';
+import { resolveExactPtb, PTB_RESOLVER_TIMING } from './engines/ptbResolver.ts';
 import { fetchTwapWindowPrice } from './adapters/twapWindowPrice.ts';
 import { refreshDeribitIv, getDeribitIvSnapshot } from './adapters/deribitIv.ts';
 import {
@@ -415,6 +415,18 @@ function startExactPtbResolution(slug: string, startMs: number): void {
     fetchWindow: (s, e) => fetchTwapWindowPrice(s, e, { symbol: ACTIVE_ASSET_PROFILE.twapApiSymbol }),
     isCurrent: () => ptbResolveSlug === slug,
     onExact: (value, source, atMs) => { offerPtb(slug, value, source, `+${((atMs - startMs) / 1000).toFixed(1)}s after open`); },
+    onRefresh: (value, source, atMs) => {
+      if (ptbMarketSlug !== null && slug !== ptbMarketSlug) return;
+      if (priceToBeat.slug !== slug || priceToBeat.source !== source) return;
+      const prev = priceToBeat.value;
+      if (prev != null && Math.abs(value - prev) <= 1e-6) return;
+      priceToBeat = { slug, value, source, updatedAt: Date.now() };
+      const dec = value < 500 ? 4 : 2;
+      log.info(
+        `PTB confirmed revision (${source}): $${prev?.toFixed(dec) ?? 'null'} → $${value.toFixed(dec)} ` +
+        `(+${((atMs - startMs) / 1000).toFixed(1)}s after open)`,
+      );
+    },
     onGiveUp: (why) => log.warn(`PTB: no exact value for ${slug} — ${why}; entries stay blocked`),
   });
 }
@@ -1538,18 +1550,25 @@ export async function pollOnce() {
       currentMarketEndMs != null
     ) {
       const windowStartMs = currentMarketEndMs - (CONFIG.candleWindowMinutes || 15) * 60_000;
-      const cbWindowTicks = getCoinbaseTicksBetween(windowStartMs - 76_000, windowStartMs + 2_000);
-      const obsOffset = pythAnchorOffset.observeBoundary({
-        slug: marketSlug,
-        windowStartMs,
-        exactPtb: priceToBeat.value,
-        spotTicks: blendSpotTicks(
-          getSpotTicksBetween(windowStartMs - 66_000, windowStartMs + 2_000),
-          cbWindowTicks,
-          PYTH_COMPOSITE_WEIGHT,
-        ),
-        windowOffsetMs: twapOffsetMs,
-      });
+      const ptbSettledForAnchor =
+        priceToBeat.source !== 'polymarket_twap_api' ||
+        now - windowStartMs >= PTB_RESOLVER_TIMING.RESYNC_AFTER_MS + 3_000;
+      const cbWindowTicks = ptbSettledForAnchor
+        ? getCoinbaseTicksBetween(windowStartMs - 76_000, windowStartMs + 2_000)
+        : [];
+      const obsOffset = ptbSettledForAnchor
+        ? pythAnchorOffset.observeBoundary({
+            slug: marketSlug,
+            windowStartMs,
+            exactPtb: priceToBeat.value,
+            spotTicks: blendSpotTicks(
+              getSpotTicksBetween(windowStartMs - 66_000, windowStartMs + 2_000),
+              cbWindowTicks,
+              PYTH_COMPOSITE_WEIGHT,
+            ),
+            windowOffsetMs: twapOffsetMs,
+          })
+        : null;
       if (obsOffset != null) {
         const blendTag = cbWindowTicks.length >= 25 ? 'Pyth70+CB30' : 'Pyth100';
         log.info(

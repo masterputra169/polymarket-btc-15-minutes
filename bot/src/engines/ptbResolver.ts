@@ -29,6 +29,8 @@ export interface PtbResolverDeps {
   /** Still the market this resolution is for? Stops the resolver when false. */
   isCurrent: () => boolean;
   onExact: (value: number, source: 'chainlink_twap' | 'polymarket_twap_api', atMs: number) => void;
+  /** Optional one-shot confirmation callback when an early (<18s) polymarket_twap_api value revises after the 10s cache expires. */
+  onRefresh?: (value: number, source: 'polymarket_twap_api', atMs: number) => void;
   onGiveUp?: (reason: string) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -39,6 +41,8 @@ export const PTB_RESOLVER_TIMING = {
   REPLAY_AFTER_MS: 2_500,
   API_AFTER_MS: 3_000,
   API_EVERY_MS: 5_000,
+  RESYNC_CUTOFF_MS: 18_000,
+  RESYNC_AFTER_MS: 22_000,
   GIVE_UP_MS: 5 * 60_000,
 };
 
@@ -69,6 +73,26 @@ export async function resolveExactPtb(startMs: number, endMs: number, deps: PtbR
       }
       if (apiValue != null) {
         deps.onExact(apiValue, 'polymarket_twap_api', t);
+        // Polymarket's crypto-price API can return a provisional openPrice at +3s that revises
+        // by $1-$8 once the 60s TWAP finalizes & the ~10s edge cache expires. Confirm once at +22s.
+        if (deps.onRefresh && t - startMs < T.RESYNC_CUTOFF_MS) {
+          const waitMs = Math.max(0, startMs + T.RESYNC_AFTER_MS - t);
+          if (waitMs > 0) await sleep(waitMs);
+          if (deps.isCurrent()) {
+            try {
+              const confirmed = await deps.fetchWindow(startMs, endMs);
+              if (
+                deps.isCurrent() &&
+                confirmed?.openPrice != null &&
+                Number.isFinite(confirmed.openPrice) &&
+                confirmed.openPrice > 0 &&
+                Math.abs(confirmed.openPrice - apiValue) > 1e-6
+              ) {
+                deps.onRefresh(confirmed.openPrice, 'polymarket_twap_api', now());
+              }
+            } catch { /* keep initial value on network error */ }
+          }
+        }
         return 'polymarket_twap_api';
       }
       if (t - began >= T.GIVE_UP_MS) {
