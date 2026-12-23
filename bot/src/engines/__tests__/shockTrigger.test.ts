@@ -99,4 +99,67 @@ describe('evaluateShockTrigger', () => {
     expect(res.reason).toBe('shock_fok_underdog');
     expect(res.edge).toBeGreaterThanOrEqual(0.03);
   });
+
+  it('enforces asymmetric favoriteMinEdge (5c) and 60c max ask cap while keeping 3c underdog floor', () => {
+    // Favorite @ 55c with 4.2% edge (< 5c favoriteMinEdge) -> blocked
+    const favThin = evaluateShockTrigger({
+      probUp: 0.605,
+      upAsk: 0.55,
+      dnAsk: 0.46,
+      upAskSize: 40,
+      dnAskSize: 40,
+      btcRet3sBps: 5.5,
+      priceMax: 0.60,
+      minEdge: 0.03,
+      favoriteMinEdge: 0.05,
+    });
+    expect(favThin.fire).toBe(false);
+    expect(favThin.reason).toBe('edge_below_min');
+
+    // Favorite @ 55c with 5.8% edge (>= 5c) -> fires
+    const favStrong = evaluateShockTrigger({
+      probUp: 0.62,
+      upAsk: 0.55,
+      dnAsk: 0.46,
+      upAskSize: 40,
+      dnAskSize: 40,
+      btcRet3sBps: 5.5,
+      priceMax: 0.60,
+      minEdge: 0.03,
+      favoriteMinEdge: 0.05,
+    });
+    expect(favStrong.fire).toBe(true);
+    expect(favStrong.reason).toBe('shock_fok_favorite');
+
+    // Underdog @ 43c with 3.8% edge (>= 3c) -> still fires with favoriteMinEdge=5c
+    const undOk = evaluateShockTrigger({
+      probUp: 0.48,
+      upAsk: 0.43,
+      dnAsk: 0.58,
+      upAskSize: 40,
+      dnAskSize: 40,
+      btcRet3sBps: 5.5,
+      priceMax: 0.60,
+      minEdge: 0.03,
+      favoriteMinEdge: 0.05,
+    });
+    expect(undOk.fire).toBe(true);
+    expect(undOk.reason).toBe('shock_fok_underdog');
+
+    // Expensive favorite @ 65c (> 60c cap) -> blocked even with huge edge
+    const tooExpensive = evaluateShockTrigger({
+      probUp: 0.78,
+      upAsk: 0.65,
+      dnAsk: 0.36,
+      upAskSize: 40,
+      dnAskSize: 40,
+      btcRet3sBps: 6.0,
+      priceMax: 0.60,
+      minEdge: 0.03,
+      favoriteMinEdge: 0.05,
+    });
+    expect(tooExpensive.fire).toBe(false);
+    expect(tooExpensive.side).toBe('DOWN'); // only DN ask 36c is <= 60c, and its edge is negative
+    expect(tooExpensive.reason).toBe('edge_below_min');
+  });
 });

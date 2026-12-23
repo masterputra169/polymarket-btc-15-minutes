@@ -21,8 +21,10 @@ export interface ShockTriggerInput {
   btcRet3sBps: number;
   /** CLOB V2 taker fee rate (default 0.05 for BTC 15m). */
   takerFeeRate?: number;
-  /** Minimum fee-adjusted net edge to fire (default 0.03 = 3 cents). */
+  /** Minimum fee-adjusted net edge to fire (default 0.03 = 3 cents; applies to underdogs when favoriteMinEdge is set). */
   minEdge?: number;
+  /** Optional higher minimum fee-adjusted net edge for favorites (P >= 0.5). Defaults to `minEdge`. */
+  favoriteMinEdge?: number;
   /** Minimum absolute 3s BTC shock in bps (default 4 bp). */
   minShockBps?: number;
   /** Target USD stake for TRUE L1 full-fill depth check (default $10). */
@@ -55,6 +57,7 @@ function takerBreakEven(ask: number, feeRate: number): number {
 export function evaluateShockTrigger(input: ShockTriggerInput): ShockTriggerDecision {
   const takerFeeRate = input.takerFeeRate ?? 0.05;
   const minEdge = input.minEdge ?? 0.03;
+  const favoriteMinEdge = input.favoriteMinEdge ?? minEdge;
   const minShockBps = input.minShockBps ?? 4;
   const stakeUsd = input.stakeUsd ?? 10;
   const minShares = input.minShares ?? 5;
@@ -134,7 +137,8 @@ export function evaluateShockTrigger(input: ShockTriggerInput): ShockTriggerDeci
   candidates.sort((a, b) => b.edge - a.edge);
   const best = candidates[0];
 
-  if (best.edge < minEdge) {
+  const reqEdge = best.isUnderdog ? minEdge : favoriteMinEdge;
+  if (best.edge < reqEdge) {
     return noFire('edge_below_min', best.side, best.edge, best.isUnderdog, best.ask, 0);
   }
 

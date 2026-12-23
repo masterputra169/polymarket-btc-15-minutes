@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-23 — BTC `D1Shock` Opsi 2: `ask <= 60¢` Cap + Asymmetric `favoriteMinEdge = 5%` (`underdog >= 3%`)
+
+- **75-Day Zero-Leakage `SELECT -> UNTOUCHED VALIDATE` Proof (`6,910` Markets, `T <= 10m`, `lat = 1s`, `fee = 5%`):**
+  - Diagnostic by entry price proved `65¢–75¢` is negative ROI on both splits (`SELECT -1.14%`, `VALIDATE -3.72%`, matching live losses `#09 @71.6¢` & `#11 @67.5¢`).
+  - Applying **`ask <= 60¢`** + **`underdog >= 3%`** + **`favorite >= 5%`** (Opsi 2) lifted `SELECT` ROI `+15.88% → +34.03%` (`DD \$24.4 → \$10.0`) and untouched `VALIDATE` (`n=52`) ROI **`+9.65% → +26.50%`**, PnL **`+\$106.1 → +\$137.8`**, and cut MaxDD `-30%` (`\$109.8 → \$76.6`, `p = 0.0805`).
+- **Code Changes ([shockTrigger.ts](bot/src/engines/shockTrigger.ts), [loop.ts](bot/src/loop.ts), [shockTrigger.test.ts](bot/src/engines/__tests__/shockTrigger.test.ts)):**
+  - Added optional `favoriteMinEdge` to `evaluateShockTrigger` (defaults to `minEdge` for backwards compatibility).
+  - Wired `D1_SHOCK_PRICE_MAX` (default `0.60`), `D1_SHOCK_MIN_EDGE` (default `0.03`), and `D1_SHOCK_FAV_MIN_EDGE` (default `0.05`) in `loop.ts`.
+  - Kept `strategyEpoch.ts` untouched (no bankroll reset) and restarted **only** `polybtc15-bot` when flat (`polyeth15-bot` & `polysol15-bot` untouched).
+
 ## 2026-12-23 — `Pyth70 + Coinbase30` USD Composite, 3s Pyth Lag Alignment & 16-Boundary `AnchorOffsetTracker`
 
 - **Empirical 10-Hour Live R2 Tape Audit (`n = 39–43` Exact Chainlink 60s TWAP Boundaries across BTC, ETH, SOL):**
