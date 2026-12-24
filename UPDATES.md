@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-24 — BTC `D1Shock` Opsi A: Raise `priceMin` Floor `15¢ → 30¢` (`30–60¢` Band)
+
+- **75-Day Zero-Leakage `SELECT -> UNTOUCHED VALIDATE` Proof (`6,910` Markets, `lat = 1s`, `fee = 5%`):**
+  - Filtering out `< 30¢` lottery underdogs preserved `SELECT` (`66.7% WR`, `+34.03% ROI`) while improving every metric on untouched `VALIDATE` (`n=43`): **WR `50.0% → 55.8%`** (`+13.1pp` above breakeven), **ROI `+26.50% → +32.98%`**, **PnL `+\$137.8 → +\$141.8`**, **MaxDD `-48%` (`\$76.6 → \$40.0`)**, and **`p = 0.034`**.
+- **Code Changes ([loop.ts](bot/src/loop.ts), [shockTrigger.test.ts](bot/src/engines/__tests__/shockTrigger.test.ts)):**
+  - Wired `D1_SHOCK_PRICE_MIN` (default `0.30`, range `[0.05, 0.55]`) into `evaluateShockTrigger` alongside `D1_SHOCK_PRICE_MAX` (`0.60`), `D1_SHOCK_MIN_EDGE` (`0.03`), and `D1_SHOCK_FAV_MIN_EDGE` (`0.05`).
+  - Kept `strategyEpoch.ts` untouched (zero bankroll reset) and restarted **only** `polybtc15-bot` when flat (`polyeth15-bot` & `polysol15-bot` untouched).
+
 ## 2026-12-23 — Urgent Shock Event-Driven Wakeup + Dependency Upgrades (`@polymarket/clob-client-v2@1.3.2`, `viem`, `ws`, `react`)
 
 - **Event-Driven WS Trigger Hardening ([loop.ts](bot/src/loop.ts), [bot/index.ts](bot/index.ts)):**

@@ -161,5 +161,21 @@ describe('evaluateShockTrigger', () => {
     expect(tooExpensive.fire).toBe(false);
     expect(tooExpensive.side).toBe('DOWN'); // only DN ask 36c is <= 60c, and its edge is negative
     expect(tooExpensive.reason).toBe('edge_below_min');
+
+    // Lottery underdog @ 25c (< 30c priceMin floor) -> blocked even with >=3c edge
+    const tooCheap = evaluateShockTrigger({
+      probUp: 0.31,
+      upAsk: 0.25,
+      dnAsk: 0.76,
+      upAskSize: 80,
+      dnAskSize: 80,
+      btcRet3sBps: 5.5,
+      priceMin: 0.30,
+      priceMax: 0.60,
+      minEdge: 0.03,
+      favoriteMinEdge: 0.05,
+    });
+    expect(tooCheap.fire).toBe(false);
+    expect(tooCheap.reason).toBe('ask_out_of_bounds');
   });
 });

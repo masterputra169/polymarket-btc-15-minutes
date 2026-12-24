@@ -2336,6 +2336,7 @@ export async function pollOnce() {
               dnAskSize: orderbookDown?.askSize ?? null,
               btcRet3sBps: d1Pred.btcRet3sBps ?? 0,
               takerFeeRate: ACTIVE_ASSET_PROFILE.code === 'BTC' ? 0.05 : 0.01,
+              priceMin: envNum(process.env.D1_SHOCK_PRICE_MIN, 0.30, 0.05, 0.55),
               priceMax: envNum(process.env.D1_SHOCK_PRICE_MAX, 0.60, 0.30, 0.95),
               minEdge: envNum(process.env.D1_SHOCK_MIN_EDGE, 0.03, 0.01, 0.25),
               favoriteMinEdge: envNum(process.env.D1_SHOCK_FAV_MIN_EDGE, 0.05, 0.01, 0.25),
