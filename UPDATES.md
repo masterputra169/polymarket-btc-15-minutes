@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-25 — PTB `+55s` Second Confirmation Pass, SOL Profile Alignment, 93-Day BTC `D1` Nautilus Gate & ETH/SOL 18d `D1` Feasibility
+
+- **PTB Second Confirmation Pass ([ptbResolver.ts](bot/src/engines/ptbResolver.ts), [ptbTwap.test.ts](bot/src/engines/__tests__/ptbTwap.test.ts)):**
+  - Live 24h VPS audit showed `+22s` confirmation already caught `37` BTC / `11` ETH / `1` SOL provisional `polymarket_twap_api` revisions (`PtbVerify` exactness: BTC `90/96` = `93.8%`, ETH `94/96` = `97.9%`, SOL `96/96` = `100.0%`), with `6/96` BTC (`\$0.03–\$2.52`) & `2/96` ETH windows revising slightly after `+22s`.
+  - Added a second confirmation fetch at **`+55s`** (`RESYNC_SECOND_CUTOFF_MS = 45_000`, `RESYNC_SECOND_AFTER_MS = 55_000`) — finishes 65s before `D1Shock` (`+120s`) and 125s before normal entries (`+180s`). Verified sequentially: `npm run typecheck` (`4/4` PASS), `vitest` (`27/27` PASS across `ptbTwap`, `shockTrigger`, `d1StationaryModel`).
+- **SOL Profile Alignment (Hot-Applied on `:3299`):**
+  - Diagnosed SOL's low entry rate (`7` trades vs ETH `30` trades): `data-sol/model_profiles.json` still had `btcDistMinPct = 0.06` (`+78%` more distance blocks than ETH; 13-month OOS SOL optimal is `0.035`) and stale `orderRouter.limitMlThreshold = 0.50` / `limitOrder.minMlConfidence = 0.50` / `fokFallbackMinMlConf = 0.55` that routed `42–50%` ML signals to `WAIT` despite `hardMlFloor = 0.42`.
+  - Aligned SOL profile via `saveModelProfile` WS RPC (`btcDistMinPct → 0.035`, `limitMlThreshold → 0.42`, `minMlConfidence → 0.42`, `fokFallbackMinMlConf → 0.45`).
+- **18-Day True Future OOS Audit, BTC 93-Day `D1` Retrain Gate (NautilusTrader L2 MBP 85ms) & ETH/SOL 18d `D1` Study:**
+  - Pulled `18` new days of R2 1 Hz tape (`2026-12-08..2026-12-25`) across BTC (`1,653` mkts), ETH (`1,623` mkts), and SOL (`1,631` mkts) with official Gamma resolutions (`+1,662` each, `0` errors).
+  - **BTC 18d True Future OOS (`LIVE 75d` trained `<= Dec 7`):** `BSS +0.254%` (`CI [+0.168%, +0.353%]`, `ECE 0.0078`), `FINAL60s BSS +5.051%`. **Opsi A (`30–60¢`)** scored **`57.1% WR` (`+8.2pp` margin), `+11.66% ROI`** vs old Opsi 2 (`15–60¢`) `-21.84% ROI` (`<30¢` lottery tickets went `0W–3L`).
+  - **BTC 93d Retrain Pre-Deploy Gate (`NautilusTrader 1.226.0` L2 MBP, `queue_position=True`, `5%` fee, untouched `2,568`-mkt VAL):** **REJECTED `CAND 93d`**, **KEPT `LIVE 75d` (`d1-stationary-1hz-20261221`)**! At `85ms`, `LIVE 75d` dominated `CAND 93d` on every execution metric (`60.34% WR`, `+12.64pp` margin, `+\$192.22`, `+33.12% ROI`, `\$30.0` MaxDD vs `54.76% WR`, `+4.74pp`, `+\$166.77`, `+19.88% ROI`, `\$55.2` MaxDD); at `1000ms` stress `LIVE 75d` still held `+32.05% ROI` (`+\$133.31`) while `CAND 93d` fell to `+10.97%` (`+\$59.82`). Also quantifies the **Europe VPS latency lift**: `1000ms → 85ms` boosts `LIVE 75d` fill rate `42.9% → 59.2%` and PnL `+\$133.31 → +\$192.22` (`+44.2%`).
+  - **ETH & SOL 18d `D1` 1 Hz Feasibility (`fee = 1%`):** ETH `VAL BSS -0.037%` (`CI [-0.291%, +0.240%]`), SOL `VAL BSS +0.035%` (`CI [-0.086%, +0.164%]`) — both 95% CIs cross zero; **deferred** until `45–60+` days of ETH/SOL tape accumulate.
+
 ## 2026-12-24 — BTC `D1Shock` Opsi A: Raise `priceMin` Floor `15¢ → 30¢` (`30–60¢` Band)
 
 - **75-Day Zero-Leakage `SELECT -> UNTOUCHED VALIDATE` Proof (`6,910` Markets, `lat = 1s`, `fee = 5%`):**

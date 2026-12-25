@@ -29,7 +29,7 @@ export interface PtbResolverDeps {
   /** Still the market this resolution is for? Stops the resolver when false. */
   isCurrent: () => boolean;
   onExact: (value: number, source: 'chainlink_twap' | 'polymarket_twap_api', atMs: number) => void;
-  /** Optional one-shot confirmation callback when an early (<18s) polymarket_twap_api value revises after the 10s cache expires. */
+  /** Optional confirmation callback when an early polymarket_twap_api value revises after cache/TWAP settles (+22s / +55s). */
   onRefresh?: (value: number, source: 'polymarket_twap_api', atMs: number) => void;
   onGiveUp?: (reason: string) => void;
   now?: () => number;
@@ -43,6 +43,8 @@ export const PTB_RESOLVER_TIMING = {
   API_EVERY_MS: 5_000,
   RESYNC_CUTOFF_MS: 18_000,
   RESYNC_AFTER_MS: 22_000,
+  RESYNC_SECOND_CUTOFF_MS: 45_000,
+  RESYNC_SECOND_AFTER_MS: 55_000,
   GIVE_UP_MS: 5 * 60_000,
 };
 
@@ -74,11 +76,20 @@ export async function resolveExactPtb(startMs: number, endMs: number, deps: PtbR
       if (apiValue != null) {
         deps.onExact(apiValue, 'polymarket_twap_api', t);
         // Polymarket's crypto-price API can return a provisional openPrice at +3s that revises
-        // by $1-$8 once the 60s TWAP finalizes & the ~10s edge cache expires. Confirm once at +22s.
-        if (deps.onRefresh && t - startMs < T.RESYNC_CUTOFF_MS) {
-          const waitMs = Math.max(0, startMs + T.RESYNC_AFTER_MS - t);
-          if (waitMs > 0) await sleep(waitMs);
-          if (deps.isCurrent()) {
+        // once the 60s TWAP finalizes & edge caches expire. Confirm at +22s (before AnchorCalib
+        // at +25s) and once more at +55s (well before D1Shock +120s / normal entries +180s).
+        if (deps.onRefresh) {
+          let lastVal = apiValue;
+          const passes: Array<[number, number]> = [
+            [T.RESYNC_CUTOFF_MS, T.RESYNC_AFTER_MS],
+            [T.RESYNC_SECOND_CUTOFF_MS, T.RESYNC_SECOND_AFTER_MS],
+          ];
+          for (const [cutoffMs, targetMs] of passes) {
+            if (!deps.isCurrent()) break;
+            if (now() - startMs >= cutoffMs) continue;
+            const waitMs = Math.max(0, startMs + targetMs - now());
+            if (waitMs > 0) await sleep(waitMs);
+            if (!deps.isCurrent()) break;
             try {
               const confirmed = await deps.fetchWindow(startMs, endMs);
               if (
@@ -86,11 +97,12 @@ export async function resolveExactPtb(startMs: number, endMs: number, deps: PtbR
                 confirmed?.openPrice != null &&
                 Number.isFinite(confirmed.openPrice) &&
                 confirmed.openPrice > 0 &&
-                Math.abs(confirmed.openPrice - apiValue) > 1e-6
+                Math.abs(confirmed.openPrice - lastVal) > 1e-6
               ) {
+                lastVal = confirmed.openPrice;
                 deps.onRefresh(confirmed.openPrice, 'polymarket_twap_api', now());
               }
-            } catch { /* keep initial value on network error */ }
+            } catch { /* keep latest value on network error */ }
           }
         }
         return 'polymarket_twap_api';
