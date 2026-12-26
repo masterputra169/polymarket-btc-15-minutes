@@ -88,6 +88,8 @@ import {
   computeWindowTwap60,
   shiftSpotTicks,
   computeRollingSyntheticTwapTicks,
+  nextWindowSlug,
+  resolveCloseTwapCandidate,
 } from './engines/settlePrice.ts';
 import { computeGarch11Vol } from '../../src/engines/volatility.ts';
 import { twapPhysics, SettleHistory, lateTwapLogitBlend } from './engines/twapPhysics.ts';
@@ -440,20 +442,46 @@ function marketStartMs(slug: string, eventStartTime: unknown): number {
 }
 
 /**
- * A closed 15m window's settlement price: the 60 s TWAP tick stamped at its end
- * (= the next window's price to beat), waited for briefly — it lands ~1 s late.
+ * A closed 15m window's settlement price:
+ *   1. Native Chainlink 60s TWAP tick stamped at `endMs` (~1s after close),
+ *   2. Exact official PTB of the immediately following window (`polymarket_twap_api`, ~3.3s after close —
+ *      identical to this window's official 60s TWAP close, zero extra API calls),
+ *   3. Calibrated 60s TWAP (`Pyth70 + Coinbase30 + lag 3s - AnchorCalib`) if neither arrives in `waitMs`.
  */
-async function closeTwapFor(slug: string | null | undefined, waitMs = 3_000): Promise<number | null> {
+async function closeTwapFor(slug: string | null | undefined, waitMs = 4_500): Promise<number | null> {
   const startSec = Number(String(slug ?? '').split('-').pop());
   if (!Number.isFinite(startSec) || startSec <= 0) return null;
   const endMs = (startSec + 900) * 1000;
+  const nextSlug = nextWindowSlug(slug, 900);
   const until = Date.now() + waitMs;
   for (;;) {
     const v = getTwapAt(endMs);
     if (v != null) return v;
-    if (Date.now() >= until) return null;
+    if (
+      nextSlug &&
+      priceToBeat.slug === nextSlug &&
+      isExactPtbSource(priceToBeat.source) &&
+      priceToBeat.value != null &&
+      priceToBeat.value > 0
+    ) {
+      return priceToBeat.value;
+    }
+    if (Date.now() >= until) break;
     await new Promise(r => setTimeout(r, 250));
   }
+  const isPythMode = getPolyBoltSpotHealth()?.provider === 'pyth';
+  return resolveCloseTwapCandidate({
+    nativeTwap: getTwapAt(endMs),
+    nextWindowExactPtb:
+      nextSlug && priceToBeat.slug === nextSlug && isExactPtbSource(priceToBeat.source)
+        ? priceToBeat.value
+        : null,
+    spotTicks: getSpotTicksBetween(endMs - 66_000, endMs + 2_000),
+    coinbaseTicks: isPythMode ? getCoinbaseTicksBetween(endMs - 76_000, endMs + 2_000) : [],
+    endMs,
+    isPythMode,
+    anchorOffset: isPythMode ? pythAnchorOffset.getOffset() : 0,
+  });
 }
 
 /**

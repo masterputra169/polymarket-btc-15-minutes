@@ -172,21 +172,22 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
 
   const closeAssetLabel = `${formatAssetBadge(process.env.ASSET)} Close`;
   if (source === 'price_fallback' && ptbValue != null && btcPrice != null) {
+    const dec = ptbValue < 500 ? 4 : 2;
     const pctFromPtb = Math.abs(btcPrice - ptbValue) / ptbValue;
     const gapPct = (pctFromPtb * 100).toFixed(3);
     const diffUsd = btcPrice - ptbValue;
-    const diffStr = `${diffUsd >= 0 ? '+' : '-'}$${Math.abs(diffUsd).toFixed(2)}`;
+    const diffStr = `${diffUsd >= 0 ? '+' : '-'}$${Math.abs(diffUsd).toFixed(dec)}`;
     const isTwapClose = priceSource === 'twap_close';
     if (isTwapClose && pctFromPtb >= 0.0005) {
-      log.info(`Settlement twap_close: ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap) — awaiting oracle verify`);
+      log.info(`Settlement twap_close: ${closeAssetLabel} $${btcPrice.toFixed(dec)} vs PTB $${ptbValue.toFixed(dec)} (${diffStr}, ${gapPct}% gap) — awaiting oracle verify`);
     } else if (isTwapClose) {
-      log.info(`Settlement provisional twap_close (tight gap): ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%) — awaiting oracle verify`);
+      log.info(`Settlement provisional twap_close (tight gap): ${closeAssetLabel} $${btcPrice.toFixed(dec)} vs PTB $${ptbValue.toFixed(dec)} (${diffStr}, ${gapPct}% gap) — awaiting oracle verify`);
       notify('info', [
         `⏱ Settlement sementara (<b>twap_close</b> · gap tipis)`,
-        `Pindah window — pakai Chainlink 60s TWAP resmi, tunggu verifikasi oracle`,
+        `Pindah window — pakai Chainlink 60s TWAP resmi/terkalibrasi, tunggu verifikasi oracle`,
         ``,
         `Sisi: <b>${pos.side}</b> | Sementara: <b>${won ? 'WIN' : 'LOSS'}</b>`,
-        `${closeAssetLabel}: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
+        `${closeAssetLabel}: $${btcPrice.toFixed(dec)} vs PTB: $${ptbValue.toFixed(dec)} (${diffStr}, ${gapPct}%)`,
         ``,
         `<i>fallbackVerifier cek oracle resmi ~5 menit (auto-koreksi jika beda)</i>`,
         pos.marketSlug ? `<a href="https://polymarket.com/event/${encodeURIComponent(pos.marketSlug)}">View Market</a>` : null,
@@ -195,13 +196,13 @@ async function settleRegularPosition(pos, conditionId, btcPrice, ptbValue, price
       const riskLabel = pctFromPtb < 0.001 ? '🔴 Gap sangat tipis (&lt;0.1%)' :
                         pctFromPtb < 0.005 ? '🟠 Gap tipis (&lt;0.5%)' :
                         pctFromPtb < 0.01  ? '🟡 Gap sedang (&lt;1%)' : '🟢 Gap cukup aman';
-      log.warn(`Settlement price_fallback: ${closeAssetLabel} $${btcPrice.toFixed(2)} vs PTB $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}% gap, ${priceSource}) | ${riskLabel}`);
+      log.warn(`Settlement price_fallback: ${closeAssetLabel} $${btcPrice.toFixed(dec)} vs PTB $${ptbValue.toFixed(dec)} (${diffStr}, ${gapPct}% gap, ${priceSource}) | ${riskLabel}`);
       notify('warn', [
         `⚠️ Settlement sementara (<b>${priceSource}</b> fallback)`,
         `TWAP close / oracle belum tersedia saat pindah window`,
         ``,
         `Sisi: <b>${pos.side}</b> | Sementara: <b>${won ? 'WIN' : 'LOSS'}</b>`,
-        `${closeAssetLabel}: $${btcPrice.toFixed(2)} vs PTB: $${ptbValue.toFixed(2)} (${diffStr}, ${gapPct}%)`,
+        `${closeAssetLabel}: $${btcPrice.toFixed(dec)} vs PTB: $${ptbValue.toFixed(dec)} (${diffStr}, ${gapPct}%)`,
         `${riskLabel}`,
         ``,
         `<i>fallbackVerifier cek oracle resmi ~5 menit (auto-koreksi jika beda)</i>`,

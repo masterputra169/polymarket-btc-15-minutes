@@ -661,3 +661,47 @@ export function computeRollingSyntheticTwapTicks(
   }
   return out;
 }
+
+/** Return the immediately following 15m window slug (`<prefix>-<ts+900>`), or null if malformed. */
+export function nextWindowSlug(slug: string | null | undefined, windowSec = 900): string | null {
+  const s = String(slug ?? '').trim();
+  const m = s.match(/^(.+-)(\d{9,11})$/);
+  if (!m) return null;
+  const ts = Number(m[2]);
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  return `${m[1]}${ts + windowSec}`;
+}
+
+/**
+ * Resolve a closed window's 60s TWAP settlement price using a 3-tier fallback:
+ *   1. Native Chainlink 60s TWAP tick stamped at `endMs`.
+ *   2. Exact official PTB of the immediately following window (identical to this window's TWAP close).
+ *   3. Calibrated 60s TWAP from composite spot ticks (`Pyth70 + Coinbase30 + lag 3s - anchorOffset`).
+ */
+export function resolveCloseTwapCandidate(input: {
+  nativeTwap: number | null;
+  nextWindowExactPtb: number | null;
+  spotTicks: readonly Tick[];
+  coinbaseTicks?: readonly Tick[];
+  endMs: number;
+  isPythMode: boolean;
+  anchorOffset?: number;
+  compositeWeight?: number;
+  pythOffsetMs?: number;
+  chainlinkOffsetMs?: number;
+}): number | null {
+  if (input.nativeTwap != null && Number.isFinite(input.nativeTwap) && input.nativeTwap > 0) {
+    return input.nativeTwap;
+  }
+  if (input.nextWindowExactPtb != null && Number.isFinite(input.nextWindowExactPtb) && input.nextWindowExactPtb > 0) {
+    return input.nextWindowExactPtb;
+  }
+  const offsetMs = input.isPythMode
+    ? (input.pythOffsetMs ?? PYTH_TWAP_OFFSET_MS)
+    : (input.chainlinkOffsetMs ?? CHAINLINK_TWAP_OFFSET_MS);
+  const rawTicks = input.isPythMode
+    ? blendSpotTicks(input.spotTicks, input.coinbaseTicks ?? [], input.compositeWeight ?? PYTH_COMPOSITE_WEIGHT)
+    : input.spotTicks;
+  const calTicks = input.isPythMode ? shiftSpotTicks(rawTicks, input.anchorOffset ?? 0) : rawTicks;
+  return computeWindowTwap60(calTicks, input.endMs, offsetMs, 25);
+}

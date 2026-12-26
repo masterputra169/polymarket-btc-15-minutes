@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-26 — 3-Tier `closeTwapFor` Upgrade (Next-Window Exact PTB + Calibrated 60s TWAP) & 4-Decimal SOL Settlement Alerts
+
+- **Root Cause:** In Pyth mode (with native PolyBolt Chainlink TWAP paused), `closeTwapFor()` in [loop.ts](bot/src/loop.ts) only polled `getTwapAt(endMs)` for `3s` and returned `null` — causing window-switch settlements to fall back to raw `spot` and emit `⚠️ Settlement sementara (spot fallback)` alerts even when the next window's official `polymarket_twap_api` PTB (`= this window's exact 60s TWAP close`) arrived at `+3.3s` and our `0.0013%`-error calibrated `Pyth70 + Coinbase30` 60s TWAP was already in memory.
+- **Fix ([settlePrice.ts](bot/src/engines/settlePrice.ts), [loop.ts](bot/src/loop.ts), [settlement.ts](bot/src/engines/settlement.ts), [settlePrice.test.ts](bot/src/engines/__tests__/settlePrice.test.ts)):**
+  - Added `nextWindowSlug()` and `resolveCloseTwapCandidate()` (3-tier priority: `native Chainlink TWAP` → `next-window exact PTB` up to `4.5s`, zero extra API calls → `calibrated Pyth70+CB30 60s TWAP - AnchorOffset`).
+  - Wired into `closeTwapFor()` in `loop.ts` (benefits both `settlement.ts` `twap_close` accuracy and `verifyClosedMarketPtb` JEV/ML outcome tracking; `fallbackVerifier` still confirms every row against `gamma_oracle`).
+  - Formatted sub-`\$500` asset prices (SOL) to `4` decimals in `settlement.ts` fallback logs/Telegram alerts.
+
 ## 2026-12-25 — PTB `+55s` Second Confirmation Pass, SOL Profile Alignment, 93-Day BTC `D1` Nautilus Gate & ETH/SOL 18d `D1` Feasibility
 
 - **PTB Second Confirmation Pass ([ptbResolver.ts](bot/src/engines/ptbResolver.ts), [ptbTwap.test.ts](bot/src/engines/__tests__/ptbTwap.test.ts)):**

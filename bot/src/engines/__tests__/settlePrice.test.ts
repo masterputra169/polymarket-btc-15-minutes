@@ -17,6 +17,8 @@ import {
   computeWindowTwap60,
   shiftSpotTicks,
   computeRollingSyntheticTwapTicks,
+  nextWindowSlug,
+  resolveCloseTwapCandidate,
   TWAP_WINDOW_MS,
 } from '../settlePrice.ts';
 
@@ -242,5 +244,37 @@ describe('AnchorOffsetTracker (Pyth -> Chainlink boundary calibration) & synthet
     }
     expect(tracker.getSamples()).toBe(16);
     expect(tracker.getOffset()).toBeCloseTo(1.05, 4);
+  });
+
+  test('nextWindowSlug & resolveCloseTwapCandidate prioritize native TWAP > next-window PTB > calibrated 60s TWAP', () => {
+    expect(nextWindowSlug('sol-updown-15m-1798293600')).toBe('sol-updown-15m-1798294500');
+    expect(nextWindowSlug('bad-slug')).toBeNull();
+
+    const pythTicks = secs(END - 63_000 + 1_000, 60, () => 60.16);
+    const cbTicks = secs(END - 63_000 + 1_000, 60, () => 60.17);
+
+    // Tier 1: native Chainlink TWAP wins
+    expect(resolveCloseTwapCandidate({
+      nativeTwap: 60.155, nextWindowExactPtb: 60.158, spotTicks: pythTicks, coinbaseTicks: cbTicks,
+      endMs: END, isPythMode: true, anchorOffset: 0.003,
+    })).toBe(60.155);
+
+    // Tier 2: next-window exact PTB wins when native TWAP is absent (Pyth mode)
+    expect(resolveCloseTwapCandidate({
+      nativeTwap: null, nextWindowExactPtb: 60.1582, spotTicks: pythTicks, coinbaseTicks: cbTicks,
+      endMs: END, isPythMode: true, anchorOffset: 0.003,
+    })).toBe(60.1582);
+
+    // Tier 3: calibrated Pyth70+CB30 60s TWAP minus anchorOffset when neither Tier 1 nor Tier 2 arrived
+    expect(resolveCloseTwapCandidate({
+      nativeTwap: null, nextWindowExactPtb: null, spotTicks: pythTicks, coinbaseTicks: cbTicks,
+      endMs: END, isPythMode: true, anchorOffset: 0.003,
+    })).toBeCloseTo(60.16, 6);
+
+    // Returns null if insufficient ticks
+    expect(resolveCloseTwapCandidate({
+      nativeTwap: null, nextWindowExactPtb: null, spotTicks: [], coinbaseTicks: [],
+      endMs: END, isPythMode: true, anchorOffset: 0,
+    })).toBeNull();
   });
 });
